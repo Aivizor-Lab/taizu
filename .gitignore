@@ -1,0 +1,22 @@
+# dependencies and builds
+node_modules/
+.next/
+out/
+build/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+
+# secrets: never commit these
+.env
+.env.*
+!.env.example
+
+# system
+.DS_Store
+*.log
+.vercel
