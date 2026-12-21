@@ -102,6 +102,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 /* Chat */
 .main { display: flex; flex-direction: column; min-height: 0; position: relative; }
 .main .menu { display: none; }
+.scrim { display: none; }
 .thread { flex: 1; overflow: auto; padding: 24px clamp(8px, 4vw, 64px) 150px; display: flex; flex-direction: column; gap: 18px; scroll-behavior: smooth; }
 .hello { margin: auto; text-align: center; color: var(--quiet); }
 .hello h1 { color: var(--ink); font-size: clamp(30px, 4vw, 44px); line-height: 1.08; margin: 0 0 8px; font-weight: 700; }
@@ -128,8 +129,18 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); padding: 10px; }
-  .app .sidebar { position: fixed; left: 10px; top: 10px; bottom: 10px; width: min(300px, 84vw); z-index: 5; transform: translateX(-110%); transition: transform 0.35s; }
+  .app .sidebar {
+    position: fixed; left: 10px; top: 10px; bottom: 10px; width: min(300px, 84vw); z-index: 5;
+    transform: translateX(-110%); transition: transform 0.35s;
+    background: linear-gradient(180deg, #1c1c20, #141417);
+    backdrop-filter: blur(30px) saturate(150%); -webkit-backdrop-filter: blur(30px) saturate(150%);
+  }
   .app .sidebar.open { transform: none; }
+  .scrim { position: fixed; inset: 0; z-index: 4; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
+  .scrim.on { opacity: 1; pointer-events: auto; }
+  .zu-wrap { transition: opacity 0.25s; }
+  .zu-wrap.away { opacity: 0; }
+  .scrim { display: block; }
   .main .menu { display: grid; position: absolute; left: 4px; top: 4px; z-index: 4; }
   .seg { display: none; }
   .bar .ic { width: 40px; height: 40px; }
