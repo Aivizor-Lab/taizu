@@ -97,6 +97,13 @@ export default function TaizuApp() {
     return () => removeEventListener("pointermove", onMove);
   }, []);
 
+  // Close the phone sidebar with Escape.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    addEventListener("keydown", onKey);
+    return () => removeEventListener("keydown", onKey);
+  }, []);
+
   useEffect(() => {
     thread.current?.scrollTo({ top: thread.current.scrollHeight });
   }, [messages]);
@@ -166,6 +173,7 @@ export default function TaizuApp() {
   };
 
   const newChat = () => {
+    setMenuOpen(false);
     setMessages([]);
     setMood("hello");
     setTimeout(() => setMood("idle"), 1600);
@@ -229,6 +237,8 @@ export default function TaizuApp() {
           </button>
         </aside>
 
+        <div className={`scrim ${menuOpen ? "on" : ""}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
+
         <section className="main" aria-label="Chat">
           <button className="ic glass menu" aria-label="Open sidebar" onClick={() => setMenuOpen((o) => !o)}><IconMenu /></button>
           <div className="thread" ref={thread}>
@@ -268,7 +278,7 @@ export default function TaizuApp() {
         </section>
       </div>
 
-      <Zu ref={zuWrap} mood={mood} role={role} className="zu-wrap" />
+      <Zu ref={zuWrap} mood={mood} role={role} className={`zu-wrap ${menuOpen ? "away" : ""}`} />
       <div className="tag">Preview · replies are samples</div>
     </>
   );
