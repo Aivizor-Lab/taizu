@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
+import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
   IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings,
@@ -19,8 +20,15 @@ import {
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[] };
 type Spot = "button" | "seat" | "corner";
+
+// A saved message: user messages may carry files.
+function fromStored(id: string, role: string, content: string, model?: string | null): Msg {
+  if (role !== "user") return { id, from: "taizu", text: content, model: model ?? undefined };
+  const { text, files } = parseStored(content);
+  return { id, from: "user", text, files };
+}
 
 const ZU_W = 150;
 const ZU_H = (ZU_W * 470) / 400;
@@ -56,6 +64,10 @@ export default function TaizuApp() {
   const [authReady, setAuthReady] = useState(() => supabase() === null);
   const [askSignIn, setAskSignIn] = useState(false);
   const [tone, setTone] = useState<Tone>("friendly");
+  const [files, setFiles] = useState<Attachment[]>([]);
+  const [reading, setReading] = useState(false);
+  const [dropping, setDropping] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
   const [temp, setTemp] = useState(false); // temporary chat: never saved
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [listening, setListening] = useState(false);
@@ -201,7 +213,7 @@ export default function TaizuApp() {
       const c = await createConversation(rows[0].title);
       for (const r of rows) await saveMessage(c.id, { role: r.role, content: r.content, model: r.model ?? undefined });
       setActiveChat(c.id);
-      setMessages(rows.map((r, i) => ({ id: `s${i}`, from: r.role === "user" ? "user" : "taizu", text: r.content, model: r.model ?? undefined })));
+      setMessages(rows.map((r, i) => fromStored(`s${i}`, r.role, r.content, r.model)));
       setNotice("This chat is now in your account. Continue below.");
       const [list, f] = await Promise.all([listConversations(), listFolders()]);
       setChats(list);
@@ -352,24 +364,48 @@ export default function TaizuApp() {
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (busy) { stopRef.current?.(); return; }
+    if (reading) return;
     const text = input.trim();
-    if (!text) return;
+    if (!text && !files.length) return;
     stopListen.current?.();
     setInput("");
-    moveZu("seat", true);
-    ask(text, false);
+    const sent = files;
+    setFiles([]);
+    requestAnimationFrame(() => { moveZu("seat", true); placePaws(); });
+    ask(text, false, sent);
+  };
+
+  const addFiles = async (list: FileList | File[]) => {
+    const picked = Array.from(list);
+    if (!picked.length) return;
+    if (files.length + picked.length > MAX_FILES) { setNotice(`You can attach up to ${MAX_FILES} files at a time.`); return; }
+    setReading(true);
+    const ok: Attachment[] = [];
+    for (const f of picked) {
+      try { ok.push(await readFile(f)); }
+      catch (err) { setNotice(err instanceof Error ? err.message : `Couldn't read ${f.name}.`); }
+    }
+    setFiles((cur) => [...cur, ...ok]);
+    setReading(false);
+    requestAnimationFrame(() => { moveZu(spot.current, false); placePaws(); });
+  };
+
+  const removeFile = (id: string) => {
+    setFiles((cur) => cur.filter((f) => f.id !== id));
+    requestAnimationFrame(() => { moveZu(spot.current, false); placePaws(); });
   };
 
   // Asks TAIZU. With again=true, the last answer is replaced (Regenerate).
-  const ask = async (text: string, again: boolean) => {
+  const ask = async (text: string, again: boolean, attached: Attachment[] = []) => {
     setBusy(true);
-    const cat = detectCategory(text);
+    const hasImage = attached.some((f) => f.kind === "image");
+    const cat: Category = hasImage ? "research" : detectCategory(text);
     const m = safe ? SAFE_PREVIEW_MODEL : showModel(cat);
     const mode = fast ? "fast" : "best";
     setRole(ZU_ROLE[cat]);
     setMood("thinking");
     const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
-    const userMsg: Msg = { id: newLocalId(), from: "user", text };
+    const userMsg: Msg = { id: newLocalId(), from: "user", text, files: attached.length ? attached : undefined };
     setMessages(again ? base : [...base, userMsg]);
     const turn = again ? base : [...base, userMsg];
 
@@ -382,12 +418,12 @@ export default function TaizuApp() {
           if (chatId) await deleteLastAnswer(chatId);
         } else {
           if (!chatId) {
-            const c = await createConversation(text, folderView);
+            const c = await createConversation(text || attached[0]?.name || "New chat", folderView);
             chatId = c.id;
             setActiveChat(c.id);
             setChats((list) => [c, ...list]);
           }
-          await saveMessage(chatId, { role: "user", content: text, category: cat, mode });
+          await saveMessage(chatId, { role: "user", content: storedContent(text, attached), category: hasImage ? "vision" : cat, mode });
         }
       } catch {
         setNotice("This message couldn't be saved. It is still shown here.");
@@ -409,10 +445,14 @@ export default function TaizuApp() {
     // Real answers from the Smart Router.
     if (API_URL && user) {
       const id = newLocalId();
-      const history = turn
-        .filter((x) => x.text && !x.failed)
-        .slice(-30)
-        .map((x) => ({ role: x.from === "user" ? ("user" as const) : ("assistant" as const), content: x.text }));
+      const usable = turn.filter((x) => (x.text || x.files?.length) && !x.failed).slice(-30);
+      const history = usable.map((x, i) => ({
+        role: x.from === "user" ? ("user" as const) : ("assistant" as const),
+        // Pictures go only with the newest message; earlier ones are described by name.
+        content: x.from === "user"
+          ? modelContent(x.text, (x.files ?? []).map((f) => (i === usable.length - 1 ? f : { ...f, dataUrl: undefined })))
+          : x.text,
+      }));
       setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe }]);
       let reply = "";
       let used = "";
@@ -479,7 +519,7 @@ export default function TaizuApp() {
   const regenerate = () => {
     if (busy) return;
     const lastUser = [...messages].reverse().find((x) => x.from === "user");
-    if (lastUser) ask(lastUser.text, true);
+    if (lastUser) ask(lastUser.text, true, lastUser.files ?? []);
   };
 
   const copyAnswer = (m: Msg) => {
@@ -549,7 +589,7 @@ export default function TaizuApp() {
     setActiveChat(id);
     try {
       const rows = await loadMessages(id);
-      setMessages(rows.map((r) => ({ id: r.id, from: r.role === "user" ? "user" : "taizu", text: r.content, model: r.model ?? undefined })));
+      setMessages(rows.map((r) => fromStored(r.id, r.role, r.content, r.model)));
     } catch {
       setNotice("Couldn't open this chat.");
     }
@@ -927,7 +967,14 @@ export default function TaizuApp() {
 
         <div className={`scrim ${menuOpen ? "on" : ""}`} onClick={() => setMenuOpen(false)} aria-hidden="true" />
 
-        <section className="main" aria-label="Chat">
+        <section
+          className={`main ${dropping ? "dropping" : ""}`}
+          aria-label="Chat"
+          onDragOver={(e) => { if (e.dataTransfer.types.includes("Files")) { e.preventDefault(); setDropping(true); } }}
+          onDragLeave={(e) => { if (e.currentTarget === e.target) setDropping(false); }}
+          onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); setDropping(false); addFiles(e.dataTransfer.files); } }}
+        >
+          {dropping && <div className="drop-hint" aria-hidden="true">Drop files to attach</div>}
           <button className="ic glass menu" aria-label="Open sidebar" onClick={() => setMenuOpen((o) => !o)}><IconMenu /></button>
           {user && current && !temp && (
             <button className="btn share-btn" onClick={() => setShareOpen(true)} aria-label="Share this chat">
@@ -944,7 +991,10 @@ export default function TaizuApp() {
             ) : (
               messages.map((m) =>
                 m.from === "user" ? (
-                  <div key={m.id} className="msg u glass">{m.text}</div>
+                  <div key={m.id} className="msg u glass">
+                    {m.files?.length ? <FileChips files={m.files} /> : null}
+                    {m.text}
+                  </div>
                 ) : (
                   <div key={m.id} className="msg a">
                     {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
@@ -973,12 +1023,23 @@ export default function TaizuApp() {
               <button className="text-btn" onClick={() => setNotice("")}>OK</button>
             </div>
           )}
-          <form className="bar glass" ref={bar} onSubmit={send}>
-            <button type="button" className="ic" aria-label="Attach a file"><IconAttach /></button>
+          <form className={`bar glass ${files.length || reading ? "has-files" : ""}`} ref={bar} onSubmit={send}>
+            {(files.length > 0 || reading) && (
+              <div className="tray">
+                <FileChips files={files} onRemove={removeFile} />
+                {reading && <span className="chip reading">Reading file…</span>}
+              </div>
+            )}
+            <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
+            <button type="button" className="ic" aria-label="Attach files" title="Attach images, PDFs or text files" onClick={() => fileInput.current?.click()}><IconAttach /></button>
             <input
               id="msg"
               value={input}
               onChange={(e) => onType(e.target.value)}
+              onPaste={(e) => {
+                const pics = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
+                if (pics.length) { e.preventDefault(); addFiles(pics); }
+              }}
               placeholder={listening ? "Listening…" : temp ? "Message TAIZU (not saved)" : "Message TAIZU"}
               aria-label="Message TAIZU"
               autoComplete="off"
@@ -1043,5 +1104,24 @@ export default function TaizuApp() {
       </button>
       <div className="tag">{API_URL && user ? (safe ? "Safe mode · not kept, not used for training" : "TAIZU can make mistakes. Check important info.") : "Preview · replies are samples"}</div>
     </>
+  );
+}
+
+function FileChips({ files, onRemove }: { files: Attachment[]; onRemove?: (id: string) => void }) {
+  return (
+    <div className="chips">
+      {files.map((f) => (
+        <span key={f.id} className={`chip ${f.kind}`} title={f.note ? `${f.name} (${f.note})` : f.name}>
+          {f.kind === "image" && f.dataUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element -- local preview of the user's own image
+            <img src={f.dataUrl} alt={f.name} />
+          ) : (
+            <span className="chip-icon" aria-hidden="true">{f.kind === "image" ? "IMG" : (f.name.split(".").pop() ?? "FILE").slice(0, 4).toUpperCase()}</span>
+          )}
+          <span className="chip-name">{f.name}</span>
+          {onRemove && <button type="button" onClick={() => onRemove(f.id)} aria-label={`Remove ${f.name}`}>×</button>}
+        </span>
+      ))}
+    </div>
   );
 }
