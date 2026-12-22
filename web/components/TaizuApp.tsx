@@ -8,7 +8,7 @@ import {
   IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield,
   IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash, IconFolder, IconShare,
 } from "./icons";
-import { API_URL, streamChat } from "@/lib/api";
+import { API_URL, streamChat, warmUp } from "@/lib/api";
 import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
@@ -27,6 +27,7 @@ const ZU_HIDDEN_KEY = "taizu-zu-hidden";
 const SAFE_KEY = "taizu-safe-mode";
 const SAFE_PREVIEW_MODEL = "GLM-5.3";
 const SAFE_EVENT = "taizu-safe-change";
+const WAKING = "Waking up TAIZU. The first answer can take up to a minute.";
 // Safe mode is remembered on this device.
 const readSafe = () => { try { return localStorage.getItem(SAFE_KEY) === "1"; } catch { return false; } };
 const subscribeSafe = (cb: () => void) => {
@@ -241,6 +242,7 @@ export default function TaizuApp() {
       let token: string | null = null;
       try { token = sessionStorage.getItem(CONTINUE_KEY); } catch {}
       if (u) {
+        warmUp();
         let flagged = false;
         try { flagged = sessionStorage.getItem(START_FLAG) === "1"; sessionStorage.removeItem(START_FLAG); } catch {}
         if (token) {
@@ -387,6 +389,7 @@ export default function TaizuApp() {
       const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
         await streamChat({ messages: history, mode, safe }, (ev) => {
+          if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
           if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
           else if (ev.type === "model" || ev.type === "switch") {
             used = ev.model;
@@ -400,8 +403,9 @@ export default function TaizuApp() {
           } else if (ev.type === "error") {
             patch({ text: reply || ev.message, failed: !reply });
           }
-        });
+        }, () => setNotice(WAKING));
       } catch {
+        setNotice((n) => (n === WAKING ? "" : n));
         if (!reply) patch({ text: "TAIZU couldn't reach the server. Check your connection and try again.", failed: true });
       }
       patch({ streaming: false });
