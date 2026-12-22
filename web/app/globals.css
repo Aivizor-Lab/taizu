@@ -127,6 +127,44 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .zu-wrap { position: fixed; left: 0; top: 0; width: 150px; z-index: 6; pointer-events: none; transform-origin: 0 0; will-change: transform; }
 .zu-wrap svg { width: 100%; height: auto; display: block; overflow: visible; }
 
+
+/* Sign-in sheet */
+.signin-wrap { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; padding: 16px; background: rgba(0, 0, 0, 0.6); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+.signin { width: min(380px, 100%); border-radius: 28px; padding: 28px 24px 18px; display: grid; justify-items: center; gap: 10px; text-align: center; background: linear-gradient(180deg, #232327, #161619); }
+.signin-logo { width: 84px; height: auto; margin-bottom: 4px; }
+.signin h2 { margin: 0; font-size: 24px; line-height: 1.2; }
+.signin p { margin: 0 0 8px; color: var(--quiet); font-size: 15px; }
+.google-btn { all: unset; box-sizing: border-box; width: 100%; min-height: 48px; display: flex; align-items: center; justify-content: center; gap: 12px; border-radius: 999px; background: #fff; color: #1f1f1f; font: 500 15px var(--font-inter), system-ui, sans-serif; cursor: pointer; }
+.google-btn svg { width: 20px; height: 20px; }
+.google-btn:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.text-btn { all: unset; cursor: pointer; color: var(--quiet); font-size: 14px; padding: 8px 12px; border-radius: 999px; }
+.text-btn:hover { color: var(--ink); }
+.text-btn:focus-visible { outline: 2px solid #fff; }
+
+/* Sidebar extras */
+.item.dim { color: #8a8a93; cursor: default; }
+.item.dim:hover { background: none; }
+.item em { margin-left: auto; font-style: normal; font-size: 11px; color: #8a8a93; border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 999px; padding: 0 8px; }
+.item.chat { padding: 0; gap: 0; }
+.chat-open { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; border-radius: 14px; }
+.chat-open:focus-visible, .chat-del:focus-visible, .account-btn:focus-visible { outline: 2px solid #fff; }
+.chat-del { all: unset; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; color: #8a8a93; cursor: pointer; opacity: 0; transition: opacity 0.2s, color 0.2s; }
+.item.chat:hover .chat-del, .chat-del:focus-visible, .chat-del.armed { opacity: 1; }
+.chat-del:hover { color: var(--ink); }
+.chat-del.armed { color: #f87171; }
+@media (hover: none) { .chat-del { opacity: 0.7; } }
+.empty { color: #8a8a93; font-size: 14px; padding: 6px 12px; }
+.account { display: grid; gap: 6px; }
+.account-btn { all: unset; display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 14px; cursor: pointer; color: #d4d4d8; font-size: 15px; }
+.account-btn:hover { background: rgba(255, 255, 255, 0.05); }
+.account-btn span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar { width: 30px; height: 30px; border-radius: 50%; flex: none; display: grid; place-items: center; background: rgba(255, 255, 255, 0.12); font-size: 14px; font-weight: 600; object-fit: cover; }
+.signout { justify-content: center; }
+.try-btn:disabled { cursor: default; }
+
+/* Notices */
+.notice { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); border-radius: 18px; padding: 10px 10px 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; z-index: 3; }
+
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); padding: 10px; }
   .app .sidebar {
