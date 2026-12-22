@@ -16,6 +16,10 @@ from app import config, limits
 from app.auth import current_user
 from app.registry import MODELS
 from app.router.categories import detect_category
+import time
+
+from app.providers.openai_compat import has_key
+from app.router import smart
 from app.router.smart import route
 
 app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
@@ -60,6 +64,18 @@ def health() -> dict:
 def models() -> dict:
     """Public list for the model menu, including which ones Safe mode can use."""
     return {"models": [{"id": m.id, "label": m.label, "safe": m.privacy == "safe", "best": m.best, "fast": m.fast} for m in MODELS]}
+
+
+@app.get("/status")
+def status() -> dict:
+    """Which models are ready. Shows only whether a key is set and the last error code, never keys or chat text."""
+    now = time.monotonic()
+    return {"models": [{
+        "id": m.id, "label": m.label, "provider": m.provider, "safe": m.privacy == "safe",
+        "key_set": has_key(m.provider),
+        "paused_seconds": max(0, round(smart._cooldown.get(m.id, 0) - now)),
+        "last_error": smart.last_error.get(m.id),
+    } for m in MODELS]}
 
 
 @app.get("/route-preview")
