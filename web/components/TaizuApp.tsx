@@ -1,22 +1,26 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
-  IconAttach, IconChat, IconCode, IconFolder, IconGlobe, IconImage,
-  IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconSettings,
+  IconAttach, IconChat, IconCode, IconGlobe, IconImage,
+  IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash,
 } from "./icons";
+import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
-  PREVIEW_MODELS, SAMPLE_CHATS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category,
-} from "@/lib/preview";
+  supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
+  type Conversation,
+} from "@/lib/supabase";
 
-type Msg = { id: number; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean };
 type Spot = "button" | "seat" | "corner";
 
 const ZU_W = 150;
 const ZU_H = (ZU_W * 470) / 400;
 const CHAT_SCALE = 0.56;
+const START_FLAG = "taizu-start";
 
 export default function TaizuApp() {
   const [started, setStarted] = useState(false);
@@ -30,6 +34,14 @@ export default function TaizuApp() {
   const [messages, setMessages] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(() => supabase() === null);
+  const [askSignIn, setAskSignIn] = useState(false);
+  const [chats, setChats] = useState<Conversation[]>([]);
+  const [activeChat, setActiveChat] = useState<string | null>(null);
+  const [find, setFind] = useState("");
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [notice, setNotice] = useState("");
 
   const tryBtn = useRef<HTMLButtonElement>(null);
   const bigLogo = useRef<SVGSVGElement>(null);
@@ -39,9 +51,12 @@ export default function TaizuApp() {
   const thread = useRef<HTMLDivElement>(null);
   const spot = useRef<Spot>("button");
   const pos = useRef({ x: 0, y: 0, s: 1 });
-  const nextId = useRef(1);
+  const localId = useRef(1);
+  const startedRef = useRef(false);
 
+  const hasBackend = supabase() !== null;
   const still = () => typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const newLocalId = () => `local-${localId.current++}`;
 
   // Where Zu should sit for the current spot.
   const targetFor = useCallback((s: Spot) => {
@@ -76,6 +91,32 @@ export default function TaizuApp() {
     el.style.transform = tf(to);
   }, [targetFor]);
 
+  const refreshChats = useCallback(async () => {
+    try { setChats(await listConversations()); } catch { setNotice("Couldn't load your chats. Check your connection."); }
+  }, []);
+
+  // The signature "Try TAIZU AI" animation into the app.
+  const enterApp = useCallback(() => {
+    if (startedRef.current) return;
+    startedRef.current = true;
+    setStarted(true);
+    setAskSignIn(false);
+    setMood("idle");
+    const big = bigLogo.current, slot = logoSlot.current;
+    const dock = () => setLogoDocked(true);
+    if (big && slot && !still()) {
+      const a = big.getBoundingClientRect(), b = slot.getBoundingClientRect();
+      const dx = b.left + b.width / 2 - (a.left + a.width / 2);
+      const dy = b.top + b.height / 2 - (a.top + a.height / 2);
+      const sc = b.width / a.width;
+      big.animate(
+        [{ transform: "none" }, { transform: "scale(1.22)", offset: 0.3 }, { transform: `translate(${dx}px,${dy}px) scale(${sc})` }],
+        { duration: 1200, easing: "cubic-bezier(.5,0,.2,1)", fill: "forwards" },
+      ).onfinish = dock;
+    } else dock();
+    setTimeout(() => moveZu("seat", true), still() ? 0 : 350);
+  }, [moveZu]);
+
   // Place Zu on first paint and keep it in place on resize.
   useEffect(() => {
     moveZu("button", false);
@@ -83,6 +124,25 @@ export default function TaizuApp() {
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
   }, [moveZu]);
+
+  // Sign-in state. Coming back from Google, go straight into the app.
+  useEffect(() => {
+    const sb = supabase();
+    if (!sb) return;
+    const apply = (u: User | null) => {
+      setUser(u);
+      setAuthReady(true);
+      if (u) {
+        refreshChats();
+        let flagged = false;
+        try { flagged = sessionStorage.getItem(START_FLAG) === "1"; sessionStorage.removeItem(START_FLAG); } catch {}
+        if (flagged) setTimeout(enterApp, 300);
+      }
+    };
+    sb.auth.getSession().then(({ data }) => apply(data.session?.user ?? null));
+    const { data } = sb.auth.onAuthStateChange((_e, session) => apply(session?.user ?? null));
+    return () => data.subscription.unsubscribe();
+  }, [enterApp, refreshChats]);
 
   // Soft cursor glow on glass panels.
   useEffect(() => {
@@ -97,9 +157,9 @@ export default function TaizuApp() {
     return () => removeEventListener("pointermove", onMove);
   }, []);
 
-  // Close the phone sidebar with Escape.
+  // Close the phone sidebar and menus with Escape.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setMenuOpen(false); setAccountOpen(false); setAskSignIn(false); } };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
@@ -115,23 +175,26 @@ export default function TaizuApp() {
     return m;
   };
 
-  // The signature "Try TAIZU AI" animation.
-  const start = () => {
-    setStarted(true);
-    setMood("idle");
-    const big = bigLogo.current, slot = logoSlot.current;
-    const dock = () => setLogoDocked(true);
-    if (big && slot && !still()) {
-      const a = big.getBoundingClientRect(), b = slot.getBoundingClientRect();
-      const dx = b.left + b.width / 2 - (a.left + a.width / 2);
-      const dy = b.top + b.height / 2 - (a.top + a.height / 2);
-      const sc = b.width / a.width;
-      big.animate(
-        [{ transform: "none" }, { transform: "scale(1.22)", offset: 0.3 }, { transform: `translate(${dx}px,${dy}px) scale(${sc})` }],
-        { duration: 1200, easing: "cubic-bezier(.5,0,.2,1)", fill: "forwards" },
-      ).onfinish = dock;
-    } else dock();
-    setTimeout(() => moveZu("seat", true), still() ? 0 : 350);
+  const onTry = () => {
+    if (!hasBackend || user) enterApp();
+    else setAskSignIn(true);
+  };
+
+  const signInWithGoogle = async () => {
+    const sb = supabase();
+    if (!sb) return;
+    try { sessionStorage.setItem(START_FLAG, "1"); } catch {}
+    const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
+    if (error) setNotice("Google sign-in didn't start. Please try again.");
+  };
+
+  const signOut = async () => {
+    await supabase()?.auth.signOut();
+    setAccountOpen(false);
+    setChats([]);
+    setMessages([]);
+    setActiveChat(null);
+    location.reload();
   };
 
   const onType = (v: string) => {
@@ -140,7 +203,7 @@ export default function TaizuApp() {
     if (s !== spot.current) moveZu(s, true);
   };
 
-  const send = (e: FormEvent) => {
+  const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = input.trim();
     if (!text || busy) return;
@@ -149,14 +212,32 @@ export default function TaizuApp() {
     moveZu("seat", true);
     const cat = detectCategory(text);
     const m = showModel(cat);
+    const mode = fast ? "fast" : "best";
     setRole(ZU_ROLE[cat]);
     setMood("thinking");
-    setMessages((list) => [...list, { id: nextId.current++, from: "user", text }]);
+    setMessages((list) => [...list, { id: newLocalId(), from: "user", text }]);
+
+    // Save to the user's account.
+    let chatId = activeChat;
+    if (user) {
+      try {
+        if (!chatId) {
+          const c = await createConversation(text);
+          chatId = c.id;
+          setActiveChat(c.id);
+          setChats((list) => [c, ...list]);
+        }
+        await saveMessage(chatId, { role: "user", content: text, category: cat, mode });
+      } catch {
+        setNotice("This message couldn't be saved. It is still shown here.");
+      }
+    }
 
     setTimeout(() => {
       setMood("idle");
-      const id = nextId.current++;
-      const words = SAMPLE_REPLIES[cat].split(" ");
+      const id = newLocalId();
+      const reply = SAMPLE_REPLIES[cat];
+      const words = reply.split(" ");
       setMessages((list) => [...list, { id, from: "taizu", text: "", model: m, streaming: true }]);
       let i = 0;
       const tick = setInterval(() => {
@@ -166,14 +247,52 @@ export default function TaizuApp() {
         if (done) {
           clearInterval(tick);
           setMood("done");
+          if (user && chatId) {
+            saveMessage(chatId, { role: "assistant", content: reply, model: m, category: cat, mode })
+              .then(refreshChats)
+              .catch(() => setNotice("TAIZU's reply couldn't be saved."));
+          }
           setTimeout(() => { setMood("idle"); setRole("host"); setBusy(false); }, 1800);
         }
       }, 45);
     }, 1800);
   };
 
+  const openChat = async (id: string) => {
+    setMenuOpen(false);
+    if (busy || id === activeChat) return;
+    setActiveChat(id);
+    try {
+      const rows = await loadMessages(id);
+      setMessages(rows.map((r) => ({ id: r.id, from: r.role === "user" ? "user" : "taizu", text: r.content, model: r.model ?? undefined })));
+    } catch {
+      setNotice("Couldn't open this chat.");
+    }
+  };
+
+  const removeChat = async (id: string) => {
+    if (!confirmDelete(id)) return;
+    try {
+      await deleteConversation(id);
+      setChats((list) => list.filter((c) => c.id !== id));
+      if (id === activeChat) { setActiveChat(null); setMessages([]); }
+    } catch {
+      setNotice("Couldn't delete this chat.");
+    }
+  };
+
+  // Two taps to delete: first tap arms the button, second deletes.
+  const [armed, setArmed] = useState<string | null>(null);
+  const confirmDelete = (id: string) => {
+    if (armed === id) { setArmed(null); return true; }
+    setArmed(id);
+    setTimeout(() => setArmed((a) => (a === id ? null : a)), 3000);
+    return false;
+  };
+
   const newChat = () => {
     setMenuOpen(false);
+    setActiveChat(null);
     setMessages([]);
     setMood("hello");
     setTimeout(() => setMood("idle"), 1600);
@@ -184,6 +303,10 @@ export default function TaizuApp() {
     showModel("chat", isFast);
   };
 
+  const shownChats = chats.filter((c) => c.title.toLowerCase().includes(find.trim().toLowerCase()));
+  const name = (user?.user_metadata?.full_name as string | undefined) ?? user?.email ?? "";
+  const avatar = user?.user_metadata?.avatar_url as string | undefined;
+
   return (
     <>
       <div className="bg" />
@@ -192,11 +315,37 @@ export default function TaizuApp() {
         <div className="hero">
           <Logo ref={bigLogo} className="big-logo" aria-label="TAIZU" />
           <p style={{ opacity: started ? 0 : 1, transition: "opacity .3s" }}>One assistant. The right AI model for every question.</p>
-          <button ref={tryBtn} className="btn try-btn" onClick={start} style={{ opacity: started ? 0 : 1, transition: "opacity .3s" }}>
+          <button
+            ref={tryBtn}
+            className="btn try-btn"
+            onClick={onTry}
+            disabled={!authReady}
+            style={{ opacity: started ? 0 : 1, transition: "opacity .3s" }}
+          >
             Try TAIZU AI
           </button>
         </div>
       </section>
+
+      {askSignIn && (
+        <div className="signin-wrap" onClick={() => setAskSignIn(false)}>
+          <div className="signin glass" role="dialog" aria-labelledby="signin-title" onClick={(e) => e.stopPropagation()}>
+            <Logo className="signin-logo" weight={8} aria-hidden="true" />
+            <h2 id="signin-title">Sign in to TAIZU</h2>
+            <p>Your chats are saved to your account, on every device.</p>
+            <button className="google-btn" onClick={signInWithGoogle}>
+              <svg viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
+                <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"/>
+                <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"/>
+                <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/>
+              </svg>
+              Continue with Google
+            </button>
+            <button className="text-btn" onClick={() => setAskSignIn(false)}>Not now</button>
+          </div>
+        </div>
+      )}
 
       <div className={`app ${started ? "show" : ""}`}>
         <aside className={`sidebar glass ${menuOpen ? "open" : ""}`} aria-label="Sidebar">
@@ -207,27 +356,48 @@ export default function TaizuApp() {
           <button className="btn" onClick={newChat}><IconPlus />New chat</button>
           <label className="search">
             <IconSearch />
-            <input placeholder="Search chats" aria-label="Search chats" />
+            <input placeholder="Search chats" aria-label="Search chats" value={find} onChange={(e) => setFind(e.target.value)} />
           </label>
           <div className="grow">
             <div className="list">
-              <div className="item"><IconChat /><span>Chat</span></div>
-              <div className="item"><IconCode /><span>Code</span></div>
-              <div className="item"><IconImage /><span>Image</span></div>
+              <div className="item on-soft"><IconChat /><span>Chat</span></div>
+              <div className="item dim" title="Coming in Phase 4"><IconCode /><span>Code</span><em>soon</em></div>
+              <div className="item dim" title="Coming in Phase 4"><IconImage /><span>Image</span><em>soon</em></div>
             </div>
-            <div className="lbl">Folders</div>
+            <div className="lbl">{user ? "Your chats" : "Sign in to save chats"}</div>
             <div className="list">
-              <div className="item"><IconFolder /><span>University</span></div>
-              <div className="item"><IconFolder /><span>Ideas</span></div>
-            </div>
-            <div className="lbl">Recent · sample</div>
-            <div className="list">
-              {SAMPLE_CHATS.map((c, i) => (
-                <div key={c} className={`item ${i === 0 ? "on" : ""}`}><IconChat /><span>{c}</span></div>
+              {shownChats.map((c) => (
+                <div key={c.id} className={`item chat ${c.id === activeChat ? "on" : ""}`}>
+                  <button className="chat-open" onClick={() => openChat(c.id)}><IconChat /><span>{c.title}</span></button>
+                  <button
+                    className={`chat-del ${armed === c.id ? "armed" : ""}`}
+                    onClick={() => removeChat(c.id)}
+                    aria-label={armed === c.id ? `Tap again to delete ${c.title}` : `Delete ${c.title}`}
+                    title={armed === c.id ? "Tap again to delete" : "Delete"}
+                  >
+                    <IconTrash />
+                  </button>
+                </div>
               ))}
+              {user && chats.length > 0 && shownChats.length === 0 && <div className="empty">No chats match.</div>}
             </div>
           </div>
-          <div className="item"><IconSettings /><span>Settings</span></div>
+
+          {user ? (
+            <div className="account">
+              <button className="item account-btn" onClick={() => setAccountOpen((o) => !o)} aria-expanded={accountOpen}>
+                {avatar ? (
+                  // eslint-disable-next-line @next/next/no-img-element -- small Google profile photo
+                  <img src={avatar} alt="" className="avatar" referrerPolicy="no-referrer" />
+                ) : <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>}
+                <span>{name}</span>
+              </button>
+              {accountOpen && <button className="btn signout" onClick={signOut}>Sign out</button>}
+            </div>
+          ) : hasBackend ? (
+            <button className="btn" onClick={() => setAskSignIn(true)}>Sign in</button>
+          ) : null}
+
           <button className="btn model-btn" aria-label="Active model">
             <span className="dot" />
             <span>
@@ -243,20 +413,29 @@ export default function TaizuApp() {
           <button className="ic glass menu" aria-label="Open sidebar" onClick={() => setMenuOpen((o) => !o)}><IconMenu /></button>
           <div className="thread" ref={thread}>
             {messages.length === 0 ? (
-              <div className="hello"><h1>What can I help with?</h1><div>Ask anything, in any language.</div></div>
+              <div className="hello">
+                <h1>{user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
+                <div>Ask anything, in any language.</div>
+              </div>
             ) : (
               messages.map((m) =>
                 m.from === "user" ? (
                   <div key={m.id} className="msg u glass">{m.text}</div>
                 ) : (
                   <div key={m.id} className="msg a">
-                    <div className="badge"><span className="dot" />{m.model}</div>
+                    {m.model && <div className="badge"><span className="dot" />{m.model}</div>}
                     <div>{m.text}{m.streaming && <span className="cursor" />}</div>
                   </div>
                 ),
               )
             )}
           </div>
+          {notice && (
+            <div className="notice glass" role="status">
+              {notice}
+              <button className="text-btn" onClick={() => setNotice("")}>OK</button>
+            </div>
+          )}
           <form className="bar glass" ref={bar} onSubmit={send}>
             <button type="button" className="ic" aria-label="Attach a file"><IconAttach /></button>
             <input

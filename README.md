@@ -4,7 +4,7 @@ TAIZU by AIVIZOR: one assistant, the right AI model for every question.
 
 TAIZU sends every request to the best available AI model through its Smart Router, and wraps it in a liquid-glass interface with Zu, an animated fennec fox who reacts to everything TAIZU does.
 
-> Status: Phase 0 (foundation and design system). Chat replies in the app are samples until Phase 2 connects real models.
+> Status: Phase 1 (Google sign-in and saved chats). Chat replies are samples until Phase 2 connects real models.
 
 ## Structure
 
@@ -39,6 +39,10 @@ pip install -r requirements.txt
 uvicorn app.main:app --reload   # http://localhost:8000/health
 pytest
 ```
+
+## Database
+
+Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New query → paste → Run**. It creates the tables with Row Level Security, so each user can only see their own chats.
 
 ## Deploy
 
