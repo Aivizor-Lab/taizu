@@ -20,14 +20,13 @@
 html, body { height: 100%; margin: 0; background: var(--bg); color: var(--ink); overflow: hidden; }
 body { font: 16px/1.55 var(--font-inter), system-ui, -apple-system, "Segoe UI", sans-serif; }
 
-/* Background: soft, still shapes so the glass has something to bend */
+/* Background: one soft, still red glow rising from the bottom (one layer, so scrolling stays smooth) */
 .bg {
-  position: fixed; inset: 0; z-index: 0;
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  transform: translateZ(0);
   background:
-    radial-gradient(28% 34% at 18% 28%, rgba(96, 118, 150, 0.5), transparent 70%),
-    radial-gradient(26% 30% at 78% 70%, rgba(140, 100, 124, 0.42), transparent 70%),
-    radial-gradient(34% 26% at 62% 18%, rgba(70, 110, 118, 0.38), transparent 70%),
-    radial-gradient(30% 30% at 30% 88%, rgba(110, 96, 80, 0.2), transparent 70%),
+    radial-gradient(130% 55% at 50% 112%, rgba(150, 34, 44, 0.34), rgba(110, 26, 36, 0.14) 48%, transparent 78%),
+    linear-gradient(180deg, transparent 50%, rgba(60, 14, 20, 0.16) 100%),
     var(--bg);
 }
 
@@ -224,7 +223,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 
 
 /* Shared chat page */
-.share-page { position: fixed; inset: 0; overflow: auto; }
+.share-page { position: fixed; inset: 0; z-index: 1; overflow: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
 .share-top { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px max(4vw, 16px); background: rgba(11, 11, 12, 0.6); -webkit-backdrop-filter: blur(20px) saturate(160%); backdrop-filter: blur(20px) saturate(160%); border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
 .share-brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-size: 17px; letter-spacing: 0.03em; }
 .share-logo { width: 56px; height: 28px; }
@@ -233,6 +232,20 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .share-body h1 { font-size: clamp(28px, 4vw, 40px); line-height: 1.1; margin: 0 0 6px; }
 .share-sub, .share-note { color: var(--quiet); margin: 0 0 24px; }
 .share-thread { display: flex; flex-direction: column; gap: 18px; }
+
+
+/* Drag a chat into a folder */
+.chat-open { touch-action: pan-y; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.item.lifted { opacity: 0.4; }
+.item.drop, .lbl.drop { background: rgba(255, 255, 255, 0.09); box-shadow: 0 0 22px rgba(255, 255, 255, 0.14); }
+.lbl.drop-zone { border: 1px dashed rgba(255, 255, 255, 0.22); border-radius: 12px; padding-top: 10px; padding-bottom: 10px; color: var(--ink); }
+.drag-ghost { position: fixed; left: 0; top: 0; z-index: 20; display: flex; align-items: center; gap: 8px; max-width: 240px; padding: 8px 14px; border-radius: 14px; font-size: 14px; pointer-events: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45); }
+.drag-ghost span { overflow: hidden; text-overflow: ellipsis; }
+
+.share-body { padding-bottom: 140px; }
+.share-continue { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; display: grid; justify-items: center; gap: 6px; width: min(92vw, 420px); padding: 14px; border-radius: 22px; background: linear-gradient(180deg, rgba(40, 40, 46, 0.55), rgba(24, 24, 28, 0.62)); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); border: 1px solid rgba(255, 255, 255, 0.08); text-align: center; }
+.share-continue .btn { width: 100%; justify-content: center; min-height: 48px; text-decoration: none; font-weight: 600; }
+.share-continue span { font-size: 12.5px; color: var(--quiet); }
 
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); padding: 10px; }

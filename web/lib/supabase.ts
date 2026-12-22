@@ -128,3 +128,6 @@ export async function loadSharedChat(token: string): Promise<SharedRow[]> {
   if (error) throw error;
   return (data ?? []) as SharedRow[];
 }
+
+// Share token of a chat someone opened and wants to keep going after signing in.
+export const CONTINUE_KEY = "taizu-continue";

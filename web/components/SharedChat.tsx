@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Logo } from "./Logo";
-import { loadSharedChat, type SharedRow } from "@/lib/supabase";
+import { loadSharedChat, CONTINUE_KEY, type SharedRow } from "@/lib/supabase";
 
 // Read-only view of a chat its owner chose to share.
 export default function SharedChat() {
@@ -23,8 +23,9 @@ export default function SharedChat() {
   const title = rows?.[0]?.title;
 
   return (
-    <div className="share-page">
+    <>
       <div className="bg" />
+      <div className="share-page">
       <header className="share-top">
         <Link href="/" className="share-brand" aria-label="TAIZU home"><Logo weight={9} className="share-logo" aria-hidden="true" /><b>TAIZU</b></Link>
         <Link href="/" className="btn">Try TAIZU AI</Link>
@@ -52,9 +53,20 @@ export default function SharedChat() {
                 ),
               )}
             </div>
+            <div className="share-continue">
+              <Link
+                href="/"
+                className="btn glass"
+                onClick={() => { try { sessionStorage.setItem(CONTINUE_KEY, token); } catch {} }}
+              >
+                Continue this chat
+              </Link>
+              <span>Sign in to keep talking. A copy goes into your account.</span>
+            </div>
           </>
         )}
       </main>
-    </div>
+      </div>
+    </>
   );
 }
