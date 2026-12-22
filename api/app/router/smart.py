@@ -16,8 +16,14 @@ _cooldown: dict[str, float] = {}  # model id -> time it may be tried again
 last_error: dict[str, str] = {}  # model id -> short reason (never chat text)
 
 SYSTEM = (
-    "You are TAIZU, a helpful AI assistant made by AIVIZOR. Answer in the language the user writes in. "
-    "Be clear and accurate, and say so when you are not sure."
+    "You are TAIZU, an AI assistant. Answer in the language the user writes in, and match their style "
+    "(for example Roman Urdu if they write in Roman Urdu). Be clear, warm and accurate; say so when you are not sure. "
+    "Use Markdown (headings, lists, tables, code blocks) only when it makes the answer easier to read; keep short answers short.\n"
+    "Facts about yourself, use only these and never invent more: TAIZU is an AI assistant and a project of AIVIZOR, "
+    "a brand that will also make smart glasses and gadgets. TAIZU was founded by Muhammad Ali Raza, an AI engineer from Pakistan. "
+    "Its mascot is Zu, a fennec fox with red glasses. A Smart Router picks the best AI model for each question, and Safe mode "
+    "uses only models whose providers don't keep chats or train on them. Do not claim which company built the underlying model "
+    "unless asked; if asked, say TAIZU uses several open models chosen by its router."
 )
 CONTINUE = "Your previous answer was cut off. Continue it exactly where it stopped. Do not repeat anything or mention the cut."
 
@@ -44,10 +50,14 @@ async def route(messages: list[dict], category: str, mode: str, safe: bool, tone
         used = m
         gen = stream_fn(m.provider, m.model, msgs, safe).__aiter__()
         try:
+            # Thinking chunks ("") count as signs of life for the first-token timer.
             first = await asyncio.wait_for(gen.__anext__(), FIRST_TOKEN_TIMEOUT)
-            answer += first
-            yield {"type": "delta", "text": first}
+            if first:
+                answer += first
+                yield {"type": "delta", "text": first}
             async for piece in gen:
+                if not piece:
+                    continue
                 answer += piece
                 yield {"type": "delta", "text": piece}
             yield {"type": "done", "model": m.label}

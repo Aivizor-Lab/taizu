@@ -66,3 +66,13 @@ def test_region_blocked_models_skipped_for_eu_and_unknown():
     assert [m.id for m in registry.candidates("chat", "best", False, [g], "DE")] == []
     assert [m.id for m in registry.candidates("chat", "best", False, [g], None)] == []
     assert [m.id for m in registry.candidates("chat", "best", False, [g], "PK")] == ["g"]
+
+
+def test_thinking_chunks_keep_model_alive_and_are_hidden():
+    async def fn(p, model, msgs, safe):
+        yield ""
+        yield ""
+        yield "answer"
+    ev = run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, models=M))
+    assert [e["text"] for e in ev if e["type"] == "delta"] == ["answer"]
+    assert ev[-1] == {"type": "done", "model": "Model A"}

@@ -27,7 +27,7 @@ PROVIDERS: dict[str, tuple] = {
     "zai": (lambda: "https://api.z.ai/api/paas/v4/chat/completions", "ZAI_API_KEY", {}),
     "groq": (lambda: "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", {}),
     "cloudflare": (_cf_url, "CLOUDFLARE_API_TOKEN", {}),
-    "gemini": (lambda: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", {}),
+    "gemini": (lambda: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", {"reasoning_effort": "low"}),
 }
 
 _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=8, read=40, write=20, pool=8))
@@ -42,7 +42,8 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
     key = os.getenv(key_env)
     if not key:
         raise ProviderError(f"{provider}: no key", cooldown=3600)
-    body = {"model": model, "messages": messages, "stream": True, **extra}
+    # max_tokens: some providers (Cloudflare) cut answers short without it.
+    body = {"model": model, "messages": messages, "stream": True, "max_tokens": 4096, **extra}
     if provider == "openrouter":
         # Never route to providers that may train on or publish prompts.
         body["provider"] = {"data_collection": "deny", "zdr": True} if safe else {"allow_fallbacks": True}
@@ -69,8 +70,11 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
                 if chunk.get("error"):
                     raise ProviderError(f"{provider}/{model}: stream error")
                 choices = chunk.get("choices") or [{}]
-                piece = (choices[0].get("delta") or {}).get("content")
+                delta = choices[0].get("delta") or {}
+                piece = delta.get("content")
                 if piece:
                     yield piece
+                elif delta.get("reasoning") or delta.get("reasoning_content"):
+                    yield ""  # the model is thinking: alive, nothing to show yet
     except httpx.HTTPError as e:
         raise ProviderError(f"{provider}/{model}: {type(e).__name__}") from None

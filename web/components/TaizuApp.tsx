@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
+import Markdown from "./Markdown";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
   IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield,
@@ -803,7 +804,7 @@ export default function TaizuApp() {
                 ) : (
                   <div key={m.id} className="msg a">
                     {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
-                    <div className={m.failed ? "failed" : undefined}>{m.text}{m.streaming && <span className="cursor" />}</div>
+                    {m.failed ? <div className="failed">{m.text}</div> : <><Markdown text={m.text} />{m.streaming && <span className="cursor" />}</>}
                   </div>
                 ),
               )

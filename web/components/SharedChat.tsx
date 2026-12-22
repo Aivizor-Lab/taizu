@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Logo } from "./Logo";
+import Markdown from "./Markdown";
 import { loadSharedChat, CONTINUE_KEY, type SharedRow } from "@/lib/supabase";
 
 // Read-only view of a chat its owner chose to share.
@@ -48,7 +49,7 @@ export default function SharedChat() {
                 ) : (
                   <div key={i} className="msg a">
                     {m.model && <div className="badge"><span className="dot" />{m.model}</div>}
-                    <div>{m.content}</div>
+                    <Markdown text={m.content} />
                   </div>
                 ),
               )}

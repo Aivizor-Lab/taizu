@@ -1,0 +1,42 @@
+"use client";
+
+import { memo, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+// Renders TAIZU's answers. Raw HTML in answers is never rendered (safe by default).
+function CodeBlock({ children }: { children: React.ReactNode }) {
+  const [copied, setCopied] = useState(false);
+  const text = String((children as { props?: { children?: unknown } })?.props?.children ?? "").replace(/\n$/, "");
+  const lang = /language-(\w+)/.exec(String((children as { props?: { className?: string } })?.props?.className ?? ""))?.[1];
+  return (
+    <div className="md-code">
+      <div className="md-code-top">
+        <span>{lang ?? "code"}</span>
+        <button
+          type="button"
+          onClick={() => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}
+        >
+          {copied ? "Copied" : "Copy"}
+        </button>
+      </div>
+      <pre>{children}</pre>
+    </div>
+  );
+}
+
+const components: Components = {
+  pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
+  a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
+  table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
+};
+
+function Markdown({ text }: { text: string }) {
+  return (
+    <div className="md">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{text}</ReactMarkdown>
+    </div>
+  );
+}
+
+export default memo(Markdown);

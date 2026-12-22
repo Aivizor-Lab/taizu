@@ -89,7 +89,12 @@ def route_preview(text: str) -> dict:
 
 
 async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> AsyncIterator[str]:
-    for w in f"This is a test answer from {model}. Safe mode is {'on' if safe else 'off'}.".split(" "):
+    text = f"This is a test answer from {model}. Safe mode is {'on' if safe else 'off'}."
+    if "markdown" in messages[-1]["content"]:
+        text = ("Sure! Here is an overview of **TAIZU**.\n\n---\n\n## What is TAIZU?\n\n| Aspect | Details |\n|---|---|\n"
+                "| **Creator** | AIVIZOR |\n| **Founder** | Muhammad Ali Raza |\n\n- Smart Router\n- Safe mode\n\n"
+                "```python\nprint('hello from TAIZU')\n```\n\nUse `pip install` to start.")
+    for w in text.split(" "):
         await asyncio.sleep(0.03)
         yield w + " "
 
