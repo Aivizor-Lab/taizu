@@ -131,3 +131,41 @@ export async function loadSharedChat(token: string): Promise<SharedRow[]> {
 
 // Share token of a chat someone opened and wants to keep going after signing in.
 export const CONTINUE_KEY = "taizu-continue";
+
+export const TONES = ["friendly", "professional", "concise", "detailed", "playful"] as const;
+export type Tone = (typeof TONES)[number];
+
+export async function loadTone(userId: string): Promise<Tone> {
+  const sb = supabase();
+  if (!sb) return "friendly";
+  const { data } = await sb.from("profiles").select("tone").eq("id", userId).maybeSingle();
+  return (TONES as readonly string[]).includes(data?.tone) ? (data!.tone as Tone) : "friendly";
+}
+
+export async function saveTone(userId: string, tone: Tone): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { error } = await sb.from("profiles").update({ tone }).eq("id", userId);
+  if (error) throw error;
+}
+
+// Removes the newest TAIZU answer in a chat (used by Regenerate).
+export async function deleteLastAnswer(conversationId: string): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { data } = await sb.from("messages").select("id").eq("conversation_id", conversationId)
+    .eq("role", "assistant").order("created_at", { ascending: false }).limit(1);
+  if (data?.[0]) await sb.from("messages").delete().eq("id", data[0].id);
+}
+
+// Everything this user has saved, for "Download my data".
+export async function exportMyData(): Promise<unknown> {
+  const sb = supabase();
+  if (!sb) return {};
+  const [folders, conversations, messages] = await Promise.all([
+    sb.from("folders").select("id, name, created_at"),
+    sb.from("conversations").select("id, title, folder_id, section, created_at, updated_at"),
+    sb.from("messages").select("conversation_id, role, content, model, created_at").order("created_at"),
+  ]);
+  return { exported_at: new Date().toISOString(), folders: folders.data ?? [], conversations: conversations.data ?? [], messages: messages.data ?? [] };
+}

@@ -23,9 +23,10 @@ export function warmUp(): void {
 }
 
 // Wait until the server answers /health (up to about 90 seconds).
-async function waitForServer(onWaiting: () => void): Promise<boolean> {
+async function waitForServer(onWaiting: () => void, signal?: AbortSignal): Promise<boolean> {
   onWaiting();
   for (let i = 0; i < 30; i++) {
+    if (signal?.aborted) return false;
     try {
       const r = await fetch(`${API_URL}/health`, { cache: "no-store" });
       if (r.ok && (r.headers.get("content-type") ?? "").includes("json")) return true;
@@ -39,6 +40,7 @@ export async function streamChat(
   body: { messages: { role: "user" | "assistant"; content: string }[]; mode: "best" | "fast"; safe: boolean; tone?: string },
   onEvent: (e: ChatEvent) => void,
   onWaking: () => void = () => {},
+  signal?: AbortSignal,
 ): Promise<void> {
   const token = (await supabase()?.auth.getSession())?.data.session?.access_token;
   const payload = JSON.stringify({ ...body, country: (await country()) || undefined });
@@ -46,17 +48,20 @@ export async function streamChat(
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
     body: payload,
+    signal,
   });
   let r: Response;
   try {
     r = await post();
     if (r.status === 502 || r.status === 503 || !(r.headers.get("content-type") ?? "").match(/event-stream|json/)) throw new Error("waking");
-  } catch {
+  } catch (e) {
+    if (signal?.aborted) throw e;
     // Server asleep or restarting: wake it, then send once more.
-    if (!(await waitForServer(onWaking))) throw new Error("unreachable");
+    if (!(await waitForServer(onWaking, signal))) throw new Error(signal?.aborted ? "stopped" : "unreachable");
     try {
       r = await post();
-    } catch {
+    } catch (e) {
+      if (signal?.aborted) throw e;
       // The server is up but this request failed: not the user's connection.
       onEvent({ type: "error", message: "TAIZU's server had a problem with this message. Please try again in a minute." });
       return;
