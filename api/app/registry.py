@@ -22,6 +22,7 @@ class Model:
     best: tuple[str, ...] = field(default_factory=tuple)
     fast: tuple[str, ...] = field(default_factory=tuple)
     blocked: frozenset[str] = frozenset()
+    first_token: int = 20
 
 
 def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
@@ -34,7 +35,8 @@ def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
             raise ValueError(f"privacy must be safe or standard for {m['id']}")
         blocked = REGION_SETS[m["blocked_regions"]] if m.get("blocked_regions") else frozenset()
         out.append(Model(m["id"], m["label"], m["provider"], m["model"], m["privacy"],
-                         tuple(m.get("best", [])), tuple(m.get("fast", [])), blocked))
+                         tuple(m.get("best", [])), tuple(m.get("fast", [])), blocked,
+                         int(m.get("first_token_seconds", 20))))
     return out
 
 

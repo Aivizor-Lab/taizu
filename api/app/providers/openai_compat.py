@@ -21,6 +21,15 @@ def _cf_url() -> str:
     return f"https://api.cloudflare.com/client/v4/accounts/{os.getenv('CLOUDFLARE_ACCOUNT_ID', '')}/ai/v1/chat/completions"
 
 
+def _cf_run_url(model: str) -> str:
+    # Workers AI's own endpoint; its OpenAI-style one drops images.
+    return f"https://api.cloudflare.com/client/v4/accounts/{os.getenv('CLOUDFLARE_ACCOUNT_ID', '')}/ai/run/{model}"
+
+
+def _has_image(messages: list[dict]) -> bool:
+    return any(isinstance(m.get("content"), list) and any(p.get("type") == "image_url" for p in m["content"]) for m in messages)
+
+
 # name -> (url builder, env var with the key, extra body for every request)
 PROVIDERS: dict[str, tuple] = {
     "openrouter": (lambda: "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", {}),
@@ -50,8 +59,12 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     if provider == "openrouter":
         headers.update({"HTTP-Referer": "https://taizu-six.vercel.app", "X-Title": "TAIZU"})
+    url = url_for()
+    if provider == "cloudflare" and _has_image(messages):
+        url = _cf_run_url(model)
+        body = {"messages": messages, "stream": True, "max_tokens": 4096}
     try:
-        async with _client.stream("POST", url_for(), json=body, headers=headers) as r:
+        async with _client.stream("POST", url, json=body, headers=headers) as r:
             if r.status_code != 200:
                 await r.aread()
                 # 429: out of quota for now. 404: model id changed. Others: short pause.
@@ -69,6 +82,10 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
                     continue
                 if chunk.get("error"):
                     raise ProviderError(f"{provider}/{model}: stream error")
+                if isinstance(chunk.get("response"), str):  # Workers AI /ai/run format
+                    if chunk["response"]:
+                        yield chunk["response"]
+                    continue
                 choices = chunk.get("choices") or [{}]
                 delta = choices[0].get("delta") or {}
                 piece = delta.get("content")
