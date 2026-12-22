@@ -28,13 +28,14 @@ def _ready(m: Model, check_keys: bool) -> bool:
 
 
 async def route(messages: list[dict], category: str, mode: str, safe: bool, tone: str | None = None,
-                stream_fn: StreamFn = provider_stream, models: list[Model] | None = None) -> AsyncIterator[dict]:
+                stream_fn: StreamFn = provider_stream, models: list[Model] | None = None,
+                country: str | None = None) -> AsyncIterator[dict]:
     """Yields events: {'type':'model'}, {'type':'delta'}, {'type':'switch'}, {'type':'done'} or {'type':'error'}."""
     system = SYSTEM + (f" Tone: {tone}." if tone else "")
     convo = [{"role": "system", "content": system}, *messages]
     answer = ""
     used: Model | None = None
-    for m in candidates(category, mode, safe, models):
+    for m in candidates(category, mode, safe, models, country):
         if not _ready(m, check_keys=stream_fn is provider_stream):
             continue
         msgs = convo if not answer else [*convo, {"role": "assistant", "content": answer}, {"role": "user", "content": CONTINUE}]

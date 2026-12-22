@@ -27,6 +27,7 @@ PROVIDERS: dict[str, tuple] = {
     "zai": (lambda: "https://api.z.ai/api/paas/v4/chat/completions", "ZAI_API_KEY", {}),
     "groq": (lambda: "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", {}),
     "cloudflare": (_cf_url, "CLOUDFLARE_API_TOKEN", {}),
+    "gemini": (lambda: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", {}),
 }
 
 _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=8, read=40, write=20, pool=8))

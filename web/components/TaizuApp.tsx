@@ -626,6 +626,7 @@ export default function TaizuApp() {
               </svg>
               Continue with Google
             </button>
+            <p className="age-note">TAIZU is for adults. By continuing, you confirm you are 18 or older.</p>
             <button className="text-btn" onClick={() => setAskSignIn(false)}>Not now</button>
           </div>
         </div>

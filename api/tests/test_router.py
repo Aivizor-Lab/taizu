@@ -59,3 +59,10 @@ def test_error_when_everything_fails():
 
 def test_real_registry_loads_and_has_safe_models():
     assert any(m.privacy == "safe" for m in registry.MODELS)
+
+
+def test_region_blocked_models_skipped_for_eu_and_unknown():
+    g = registry.Model("g", "G", "gemini", "g", "standard", ("chat",), (), registry.EEA_UK_CH)
+    assert [m.id for m in registry.candidates("chat", "best", False, [g], "DE")] == []
+    assert [m.id for m in registry.candidates("chat", "best", False, [g], None)] == []
+    assert [m.id for m in registry.candidates("chat", "best", False, [g], "PK")] == ["g"]

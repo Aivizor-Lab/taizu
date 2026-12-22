@@ -48,6 +48,7 @@ class ChatIn(BaseModel):
     safe: bool = False
     section: Literal["chat", "code", "image"] | None = None
     tone: str | None = Field(default=None, max_length=40)
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
 
 
 @app.get("/health")
@@ -85,7 +86,7 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
 
     async def events():
         yield f"data: {json.dumps({'type': 'category', 'category': category})}\n\n"
-        async for ev in route(history, category, body.mode, body.safe, body.tone, **kwargs):
+        async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, **kwargs):
             yield f"data: {json.dumps(ev)}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})

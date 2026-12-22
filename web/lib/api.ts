@@ -10,6 +10,13 @@ export type ChatEvent =
   | { type: "done"; model: string }
   | { type: "error"; message: string };
 
+let countryP: Promise<string> | null = null;
+// Country code from Vercel, so the router can skip models that may not serve that region.
+function country(): Promise<string> {
+  countryP ??= fetch("/api/geo").then((r) => r.json()).then((j) => j.country || "").catch(() => "");
+  return countryP;
+}
+
 export async function streamChat(
   body: { messages: { role: "user" | "assistant"; content: string }[]; mode: "best" | "fast"; safe: boolean; tone?: string },
   onEvent: (e: ChatEvent) => void,
@@ -19,7 +26,7 @@ export async function streamChat(
   const r = await fetch(`${API_URL}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
-    body: JSON.stringify(body),
+    body: JSON.stringify({ ...body, country: (await country()) || undefined }),
     signal,
   });
   if (!r.ok || !r.body) {
