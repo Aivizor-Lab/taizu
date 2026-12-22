@@ -11,6 +11,7 @@
     {"id": "gemini-flash", "label": "Gemini Flash", "provider": "gemini", "model": "gemini-flash-latest", "privacy": "standard", "best": ["chat", "research", "vision", "document"], "fast": ["research"], "blocked_regions": "EEA_UK_CH"},
     {"id": "gemini-flash-lite", "label": "Gemini Flash-Lite", "provider": "gemini", "model": "gemini-flash-lite-latest", "privacy": "standard", "best": [], "fast": ["chat", "vision"], "blocked_regions": "EEA_UK_CH"},
 
+    {"id": "llama4-scout-cf", "label": "Llama 4 Scout", "provider": "cloudflare", "model": "@cf/meta/llama-4-scout-17b-16e-instruct", "privacy": "safe", "best": ["vision"], "fast": ["vision"]},
     {"id": "gptoss-cf", "label": "gpt-oss-120b", "provider": "cloudflare", "model": "@cf/openai/gpt-oss-120b", "privacy": "safe", "best": ["chat", "research", "code", "document"], "fast": ["chat", "research", "code", "document"]},
     {"id": "gptoss-groq", "label": "gpt-oss-120b", "provider": "groq", "model": "openai/gpt-oss-120b", "privacy": "safe", "best": ["chat", "research", "code", "document"], "fast": ["chat", "research", "code", "document"]}
   ]

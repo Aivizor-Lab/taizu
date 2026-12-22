@@ -42,9 +42,19 @@ async def security_headers(request, call_next):
     return resp
 
 
+class ImageUrl(BaseModel):
+    url: str = Field(max_length=8_000_000, pattern=r"^data:image/(png|jpeg|webp|gif);base64,")
+
+
+class Part(BaseModel):
+    type: Literal["text", "image_url"]
+    text: str | None = Field(default=None, max_length=200_000)
+    image_url: ImageUrl | None = None
+
+
 class Msg(BaseModel):
     role: Literal["user", "assistant"]
-    content: str = Field(max_length=32000)
+    content: str | list[Part] = Field(max_length=200_000)
 
 
 class ChatIn(BaseModel):
@@ -88,9 +98,32 @@ def route_preview(text: str) -> dict:
     return {"category": detect_category(text)}
 
 
+def _clean(m: Msg, keep_images: bool) -> dict:
+    """Plain dict for the model. Only the newest message keeps its images; older ones become a short note."""
+    if isinstance(m.content, str):
+        return {"role": m.role, "content": m.content}
+    parts = []
+    for p in m.content:
+        if p.type == "text" and p.text:
+            parts.append({"type": "text", "text": p.text})
+        elif p.type == "image_url" and p.image_url:
+            parts.append({"type": "image_url", "image_url": {"url": p.image_url.url}} if keep_images else {"type": "text", "text": "[an image was shared earlier]"})
+    if all(p["type"] == "text" for p in parts):
+        return {"role": m.role, "content": "\n".join(p["text"] for p in parts)}
+    return {"role": m.role, "content": parts}
+
+
+def images_count(history: list[dict]) -> int:
+    return sum(1 for m in history if isinstance(m["content"], list) for p in m["content"] if p["type"] == "image_url")
+
+
 async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> AsyncIterator[str]:
     text = f"This is a test answer from {model}. Safe mode is {'on' if safe else 'off'}."
-    if "markdown" in messages[-1]["content"]:
+    last = messages[-1]["content"]
+    if isinstance(last, list):
+        n = sum(1 for p in last if p["type"] == "image_url")
+        text = f"I can see {n} image(s). This is a test answer from {model}."
+    elif "markdown" in last:
         text = ("Sure! Here is an overview of **TAIZU**.\n\n---\n\n## What is TAIZU?\n\n| Aspect | Details |\n|---|---|\n"
                 "| **Creator** | AIVIZOR |\n| **Founder** | Muhammad Ali Raza |\n\n- Smart Router\n- Safe mode\n\n"
                 "```python\nprint('hello from TAIZU')\n```\n\nUse `pip install` to start.")
@@ -104,10 +137,14 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
     if not limits.take(user_id, body.safe):
         raise HTTPException(429, "You've reached today's limit. It resets tomorrow.")
     last = body.messages[-1].content
-    category = detect_category(last, section=body.section)
+    has_image = isinstance(last, list) and any(p.type == "image_url" for p in last)
+    last_text = last if isinstance(last, str) else " ".join(p.text or "" for p in last if p.type == "text")
+    category = detect_category(last_text, has_image=has_image, section=body.section)
     if category in ("image", "voice"):
-        category = "chat"  # image and voice arrive in later steps of Phase 2
-    history = [m.model_dump() for m in body.messages[-30:]]
+        category = "chat"  # image making and voice arrive in later steps of Phase 2
+    history = [_clean(m, keep_images=(i == len(body.messages[-30:]) - 1)) for i, m in enumerate(body.messages[-30:])]
+    if images_count(history) > 4:
+        raise HTTPException(413, "Please attach at most 4 images in one message.")
     kwargs = {"stream_fn": _fake} if config.FAKE_PROVIDERS else {}
 
     async def events():

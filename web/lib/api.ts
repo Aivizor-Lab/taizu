@@ -37,7 +37,7 @@ async function waitForServer(onWaiting: () => void, signal?: AbortSignal): Promi
 }
 
 export async function streamChat(
-  body: { messages: { role: "user" | "assistant"; content: string }[]; mode: "best" | "fast"; safe: boolean; tone?: string },
+  body: { messages: { role: "user" | "assistant"; content: string | { type: "text"; text: string }[] | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }[]; mode: "best" | "fast"; safe: boolean; tone?: string },
   onEvent: (e: ChatEvent) => void,
   onWaking: () => void = () => {},
   signal?: AbortSignal,

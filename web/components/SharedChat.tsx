@@ -6,6 +6,7 @@ import { useParams } from "next/navigation";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
 import { loadSharedChat, CONTINUE_KEY, type SharedRow } from "@/lib/supabase";
+import { parseStored } from "@/lib/files";
 
 // Read-only view of a chat its owner chose to share.
 export default function SharedChat() {
@@ -45,7 +46,10 @@ export default function SharedChat() {
             <div className="share-thread">
               {rows.map((m, i) =>
                 m.role === "user" ? (
-                  <div key={i} className="msg u glass">{m.content}</div>
+                  <div key={i} className="msg u glass">
+                    {parseStored(m.content).files.map((f) => <span key={f.id} className="chip doc"><span className="chip-name">{f.name}</span></span>)}
+                    {parseStored(m.content).text}
+                  </div>
                 ) : (
                   <div key={i} className="msg a">
                     {m.model && <div className="badge"><span className="dot" />{m.model}</div>}
