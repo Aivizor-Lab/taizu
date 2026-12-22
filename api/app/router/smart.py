@@ -30,6 +30,10 @@ CONTINUE = "Your previous answer was cut off. Continue it exactly where it stopp
 StreamFn = Callable[[str, str, list[dict], bool], AsyncIterator[str]]
 
 
+def _has_image(msgs: list[dict]) -> bool:
+    return any(isinstance(x.get("content"), list) and any(p.get("type") == "image_url" for p in x["content"]) for x in msgs)
+
+
 def _ready(m: Model, check_keys: bool) -> bool:
     return _cooldown.get(m.id, 0) <= time.monotonic() and (not check_keys or has_key(m.provider))
 
@@ -51,7 +55,7 @@ async def route(messages: list[dict], category: str, mode: str, safe: bool, tone
         gen = stream_fn(m.provider, m.model, msgs, safe).__aiter__()
         try:
             # Thinking chunks ("") count as signs of life for the first-token timer.
-            first = await asyncio.wait_for(gen.__anext__(), FIRST_TOKEN_TIMEOUT)
+            first = await asyncio.wait_for(gen.__anext__(), max(m.first_token, FIRST_TOKEN_TIMEOUT if not _has_image(msgs) else 30))
             if first:
                 answer += first
                 yield {"type": "delta", "text": first}
