@@ -1,0 +1,60 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useParams } from "next/navigation";
+import { Logo } from "./Logo";
+import { loadSharedChat, type SharedRow } from "@/lib/supabase";
+
+// Read-only view of a chat its owner chose to share.
+export default function SharedChat() {
+  const { token } = useParams<{ token: string }>();
+  const [rows, setRows] = useState<SharedRow[] | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let live = true;
+    loadSharedChat(token)
+      .then((r) => { if (live) setRows(r); })
+      .catch(() => { if (live) setFailed(true); });
+    return () => { live = false; };
+  }, [token]);
+
+  const title = rows?.[0]?.title;
+
+  return (
+    <div className="share-page">
+      <div className="bg" />
+      <header className="share-top">
+        <Link href="/" className="share-brand" aria-label="TAIZU home"><Logo weight={9} className="share-logo" aria-hidden="true" /><b>TAIZU</b></Link>
+        <Link href="/" className="btn">Try TAIZU AI</Link>
+      </header>
+      <main className="share-body">
+        {failed ? (
+          <p className="share-note">This chat couldn&apos;t be loaded. Check your connection and try again.</p>
+        ) : rows === null ? (
+          <p className="share-note">Loading…</p>
+        ) : rows.length === 0 ? (
+          <p className="share-note">This link doesn&apos;t work any more. The owner may have stopped sharing it.</p>
+        ) : (
+          <>
+            <h1>{title}</h1>
+            <p className="share-sub">A chat shared from TAIZU · read only</p>
+            <div className="share-thread">
+              {rows.map((m, i) =>
+                m.role === "user" ? (
+                  <div key={i} className="msg u glass">{m.content}</div>
+                ) : (
+                  <div key={i} className="msg a">
+                    {m.model && <div className="badge"><span className="dot" />{m.model}</div>}
+                    <div>{m.content}</div>
+                  </div>
+                ),
+              )}
+            </div>
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
