@@ -26,3 +26,9 @@ def test_chat_needs_sign_in():
     from app.main import app
     r = TestClient(app).post("/chat", json={"messages": [{"role": "user", "content": "hi"}]})
     assert r.status_code in (401, 503)
+
+
+def test_supabase_url_is_cleaned():
+    from app.config import _supabase_url
+    assert _supabase_url(" abc.supabase.co/ ") == "https://abc.supabase.co"
+    assert _supabase_url("https://abc.supabase.co/rest/v1") == "https://abc.supabase.co"

@@ -54,7 +54,13 @@ export async function streamChat(
   } catch {
     // Server asleep or restarting: wake it, then send once more.
     if (!(await waitForServer(onWaking))) throw new Error("unreachable");
-    r = await post();
+    try {
+      r = await post();
+    } catch {
+      // The server is up but this request failed: not the user's connection.
+      onEvent({ type: "error", message: "TAIZU's server had a problem with this message. Please try again in a minute." });
+      return;
+    }
   }
   if (!r.ok || !r.body) {
     let message = "TAIZU couldn't answer right now. Please try again.";
