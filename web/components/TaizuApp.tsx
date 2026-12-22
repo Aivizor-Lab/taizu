@@ -6,12 +6,13 @@ import { Logo } from "./Logo";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
   IconAttach, IconChat, IconCode, IconGlobe, IconImage,
-  IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash,
+  IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash, IconFolder, IconShare,
 } from "./icons";
 import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
-  type Conversation,
+  listFolders, createFolder, deleteFolder, moveConversation, setSharing,
+  type Conversation, type Folder,
 } from "@/lib/supabase";
 
 type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean };
@@ -46,6 +47,14 @@ export default function TaizuApp() {
   const [pawsOn, setPawsOn] = useState(false);
   const [clipH, setClipH] = useState<number | null>(null);
   const [pawPos, setPawPos] = useState({ x: -200, y: -200 });
+  const [folders, setFolders] = useState<Folder[]>([]);
+  const [folderView, setFolderView] = useState<string | null>(null);
+  const [addingFolder, setAddingFolder] = useState(false);
+  const [folderName, setFolderName] = useState("");
+  const [moveFor, setMoveFor] = useState<string | null>(null);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [shareBusy, setShareBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const tryBtn = useRef<HTMLButtonElement>(null);
   const bigLogo = useRef<SVGSVGElement>(null);
@@ -146,7 +155,11 @@ export default function TaizuApp() {
   }, [targetFor]);
 
   const refreshChats = useCallback(async () => {
-    try { setChats(await listConversations()); } catch { setNotice("Couldn't load your chats. Check your connection."); }
+    try {
+      const [c, f] = await Promise.all([listConversations(), listFolders()]);
+      setChats(c);
+      setFolders(f);
+    } catch { setNotice("Couldn't load your chats. Check your connection."); }
   }, []);
 
   // The signature "Try TAIZU AI" animation into the app.
@@ -216,7 +229,9 @@ export default function TaizuApp() {
 
   // Close the phone sidebar and menus with Escape.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") { setMenuOpen(false); setAccountOpen(false); setAskSignIn(false); } };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") { setMenuOpen(false); setAccountOpen(false); setAskSignIn(false); setMoveFor(null); setShareOpen(false); setAddingFolder(false); }
+    };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
   }, []);
@@ -279,7 +294,7 @@ export default function TaizuApp() {
     if (user) {
       try {
         if (!chatId) {
-          const c = await createConversation(text);
+          const c = await createConversation(text, folderView);
           chatId = c.id;
           setActiveChat(c.id);
           setChats((list) => [c, ...list]);
@@ -347,6 +362,55 @@ export default function TaizuApp() {
     return false;
   };
 
+  const addFolder = async (e: FormEvent) => {
+    e.preventDefault();
+    const n = folderName.trim();
+    if (!n) return;
+    try {
+      const f = await createFolder(n, folders.length);
+      setFolders((list) => [...list, f]);
+      setFolderName("");
+      setAddingFolder(false);
+    } catch { setNotice("Couldn't create the folder."); }
+  };
+
+  const removeFolder = async (id: string) => {
+    if (!confirmDelete(id)) return;
+    try {
+      await deleteFolder(id);
+      setFolders((list) => list.filter((f) => f.id !== id));
+      setChats((list) => list.map((c) => (c.folder_id === id ? { ...c, folder_id: null } : c)));
+      if (folderView === id) setFolderView(null);
+    } catch { setNotice("Couldn't delete the folder."); }
+  };
+
+  const moveChat = async (chatId: string, folderId: string | null) => {
+    setMoveFor(null);
+    try {
+      await moveConversation(chatId, folderId);
+      setChats((list) => list.map((c) => (c.id === chatId ? { ...c, folder_id: folderId } : c)));
+    } catch { setNotice("Couldn't move this chat."); }
+  };
+
+  const current = chats.find((c) => c.id === activeChat) ?? null;
+  const shareUrl = current?.share_token && typeof window !== "undefined" ? `${window.location.origin}/share/${current.share_token}` : "";
+
+  const toggleShare = async (on: boolean) => {
+    if (!current) return;
+    setShareBusy(true);
+    try {
+      const token = await setSharing(current.id, on);
+      setChats((list) => list.map((c) => (c.id === current.id ? { ...c, share_token: token } : c)));
+      setCopied(false);
+    } catch { setNotice("Couldn't change sharing for this chat."); }
+    setShareBusy(false);
+  };
+
+  const copyLink = async () => {
+    try { await navigator.clipboard.writeText(shareUrl); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    catch { setNotice("Couldn't copy. Select the link and copy it."); }
+  };
+
   const newChat = () => {
     setMenuOpen(false);
     setActiveChat(null);
@@ -360,7 +424,10 @@ export default function TaizuApp() {
     showModel("chat", isFast);
   };
 
-  const shownChats = chats.filter((c) => c.title.toLowerCase().includes(find.trim().toLowerCase()));
+  const shownChats = chats.filter(
+    (c) => (!folderView || c.folder_id === folderView) && c.title.toLowerCase().includes(find.trim().toLowerCase()),
+  );
+  const viewName = folders.find((f) => f.id === folderView)?.name;
   const name = (user?.user_metadata?.full_name as string | undefined) ?? user?.email ?? "";
   const avatar = user?.user_metadata?.avatar_url as string | undefined;
 
@@ -404,6 +471,30 @@ export default function TaizuApp() {
         </div>
       )}
 
+      {shareOpen && current && (
+        <div className="signin-wrap" onClick={() => setShareOpen(false)}>
+          <div className="signin share" role="dialog" aria-labelledby="share-title" onClick={(e) => e.stopPropagation()}>
+            <h2 id="share-title">Share this chat</h2>
+            {current.share_token ? (
+              <>
+                <p>Anyone with this link can read this chat. They can&apos;t reply or see your other chats.</p>
+                <div className="link-row">
+                  <input readOnly value={shareUrl} aria-label="Share link" onFocus={(e) => e.target.select()} />
+                  <button className="btn" onClick={copyLink}>{copied ? "Copied" : "Copy"}</button>
+                </div>
+                <button className="text-btn danger" disabled={shareBusy} onClick={() => toggleShare(false)}>Stop sharing</button>
+              </>
+            ) : (
+              <>
+                <p>Create a link so anyone can read this chat, including messages you add later. They can&apos;t reply or see your other chats.</p>
+                <button className="google-btn" disabled={shareBusy} onClick={() => toggleShare(true)}>Create link</button>
+              </>
+            )}
+            <button className="text-btn" onClick={() => setShareOpen(false)}>Close</button>
+          </div>
+        </div>
+      )}
+
       <div className={`app ${started ? "show" : ""}`}>
         <aside className={`sidebar glass ${menuOpen ? "open" : ""}`} aria-label="Sidebar">
           <div className="top">
@@ -421,19 +512,68 @@ export default function TaizuApp() {
               <div className="item dim" title="Coming in Phase 4"><IconCode /><span>Code</span><em>soon</em></div>
               <div className="item dim" title="Coming in Phase 4"><IconImage /><span>Image</span><em>soon</em></div>
             </div>
-            <div className="lbl">{user ? "Your chats" : "Sign in to save chats"}</div>
+            {user && (
+              <>
+                <div className="lbl row">
+                  <span>Folders</span>
+                  <button className="mini" onClick={() => setAddingFolder((a) => !a)} aria-label="New folder" title="New folder"><IconPlus /></button>
+                </div>
+                {addingFolder && (
+                  <form className="folder-new" onSubmit={addFolder}>
+                    <input autoFocus value={folderName} onChange={(e) => setFolderName(e.target.value)} placeholder="Folder name" aria-label="Folder name" maxLength={60} />
+                    <button className="btn" type="submit">Add</button>
+                  </form>
+                )}
+                <div className="list">
+                  {folders.map((f) => (
+                    <div key={f.id} className={`item chat ${folderView === f.id ? "on" : ""}`}>
+                      <button className="chat-open" onClick={() => setFolderView((v) => (v === f.id ? null : f.id))} aria-pressed={folderView === f.id}>
+                        <IconFolder /><span>{f.name}</span><em>{chats.filter((c) => c.folder_id === f.id).length}</em>
+                      </button>
+                      <button
+                        className={`chat-del ${armed === f.id ? "armed" : ""}`}
+                        onClick={() => removeFolder(f.id)}
+                        aria-label={armed === f.id ? `Tap again to delete folder ${f.name}` : `Delete folder ${f.name}`}
+                        title={armed === f.id ? "Tap again to delete (chats are kept)" : "Delete folder"}
+                      >
+                        <IconTrash />
+                      </button>
+                    </div>
+                  ))}
+                  {folders.length === 0 && !addingFolder && <div className="empty">Group chats into folders with +</div>}
+                </div>
+              </>
+            )}
+            <div className="lbl row">
+              <span>{!user ? "Sign in to save chats" : viewName ?? "Your chats"}</span>
+              {viewName && <button className="text-btn small" onClick={() => setFolderView(null)}>All chats</button>}
+            </div>
             <div className="list">
               {shownChats.map((c) => (
-                <div key={c.id} className={`item chat ${c.id === activeChat ? "on" : ""}`}>
-                  <button className="chat-open" onClick={() => openChat(c.id)}><IconChat /><span>{c.title}</span></button>
-                  <button
-                    className={`chat-del ${armed === c.id ? "armed" : ""}`}
-                    onClick={() => removeChat(c.id)}
-                    aria-label={armed === c.id ? `Tap again to delete ${c.title}` : `Delete ${c.title}`}
-                    title={armed === c.id ? "Tap again to delete" : "Delete"}
-                  >
-                    <IconTrash />
-                  </button>
+                <div key={c.id} className="chat-wrap">
+                  <div className={`item chat ${c.id === activeChat ? "on" : ""}`}>
+                    <button className="chat-open" onClick={() => openChat(c.id)}><IconChat /><span>{c.title}</span></button>
+                    <button className="chat-del" onClick={() => setMoveFor((m) => (m === c.id ? null : c.id))} aria-label={`Move ${c.title} to a folder`} aria-expanded={moveFor === c.id} title="Move to folder">
+                      <IconFolder />
+                    </button>
+                    <button
+                      className={`chat-del ${armed === c.id ? "armed" : ""}`}
+                      onClick={() => removeChat(c.id)}
+                      aria-label={armed === c.id ? `Tap again to delete ${c.title}` : `Delete ${c.title}`}
+                      title={armed === c.id ? "Tap again to delete" : "Delete"}
+                    >
+                      <IconTrash />
+                    </button>
+                  </div>
+                  {moveFor === c.id && (
+                    <div className="move-menu" role="menu">
+                      <button role="menuitem" className={c.folder_id === null ? "on" : ""} onClick={() => moveChat(c.id, null)}>No folder</button>
+                      {folders.map((f) => (
+                        <button key={f.id} role="menuitem" className={c.folder_id === f.id ? "on" : ""} onClick={() => moveChat(c.id, f.id)}>{f.name}</button>
+                      ))}
+                      {folders.length === 0 && <span className="empty">Create a folder first</span>}
+                    </div>
+                  )}
                 </div>
               ))}
               {user && chats.length > 0 && shownChats.length === 0 && <div className="empty">No chats match.</div>}
@@ -468,6 +608,11 @@ export default function TaizuApp() {
 
         <section className="main" aria-label="Chat">
           <button className="ic glass menu" aria-label="Open sidebar" onClick={() => setMenuOpen((o) => !o)}><IconMenu /></button>
+          {user && current && (
+            <button className="btn share-btn" onClick={() => setShareOpen(true)} aria-label="Share this chat">
+              <IconShare /><span>{current.share_token ? "Shared" : "Share"}</span>
+            </button>
+          )}
           <div className="thread" ref={thread}>
             {messages.length === 0 ? (
               <div className="hello">

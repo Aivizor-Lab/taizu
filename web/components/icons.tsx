@@ -44,3 +44,4 @@ export const IconMic = () => (
 export const IconSend = () => <I d="M12 19V5M5 12l7-7 7 7" />;
 export const IconMenu = () => <I d="M4 7h16M4 12h16M4 17h16" />;
 export const IconTrash = () => <I d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />;
+export const IconShare = () => <I d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />;

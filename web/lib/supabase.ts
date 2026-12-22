@@ -15,7 +15,9 @@ export function supabase(): SupabaseClient | null {
   return client;
 }
 
-export type Conversation = { id: string; title: string; updated_at: string };
+export type Conversation = { id: string; title: string; updated_at: string; folder_id: string | null; share_token: string | null };
+export type Folder = { id: string; name: string; position: number };
+export type SharedRow = { title: string; role: "user" | "assistant"; content: string; model: string | null; created_at: string };
 export type StoredMessage = { id: string; role: "user" | "assistant"; content: string; model: string | null; created_at: string };
 
 export async function listConversations(): Promise<Conversation[]> {
@@ -23,9 +25,9 @@ export async function listConversations(): Promise<Conversation[]> {
   if (!sb) return [];
   const { data, error } = await sb
     .from("conversations")
-    .select("id, title, updated_at")
+    .select("id, title, updated_at, folder_id, share_token")
     .order("updated_at", { ascending: false })
-    .limit(50);
+    .limit(100);
   if (error) throw error;
   return data ?? [];
 }
@@ -42,13 +44,13 @@ export async function loadMessages(conversationId: string): Promise<StoredMessag
   return (data ?? []) as StoredMessage[];
 }
 
-export async function createConversation(title: string): Promise<Conversation> {
+export async function createConversation(title: string, folderId: string | null = null): Promise<Conversation> {
   const sb = supabase();
   if (!sb) throw new Error("Not connected");
   const { data, error } = await sb
     .from("conversations")
-    .insert({ title: title.slice(0, 60) || "New chat" })
-    .select("id, title, updated_at")
+    .insert({ title: title.slice(0, 60) || "New chat", folder_id: folderId })
+    .select("id, title, updated_at, folder_id, share_token")
     .single();
   if (error) throw error;
   return data;
@@ -69,4 +71,60 @@ export async function deleteConversation(id: string): Promise<void> {
   if (!sb) return;
   const { error } = await sb.from("conversations").delete().eq("id", id);
   if (error) throw error;
+}
+
+export async function listFolders(): Promise<Folder[]> {
+  const sb = supabase();
+  if (!sb) return [];
+  const { data, error } = await sb.from("folders").select("id, name, position").order("position").order("created_at");
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function createFolder(name: string, position: number): Promise<Folder> {
+  const sb = supabase();
+  if (!sb) throw new Error("Not connected");
+  const { data, error } = await sb.from("folders").insert({ name: name.slice(0, 60), position }).select("id, name, position").single();
+  if (error) throw error;
+  return data;
+}
+
+export async function renameFolder(id: string, name: string): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { error } = await sb.from("folders").update({ name: name.slice(0, 60) }).eq("id", id);
+  if (error) throw error;
+}
+
+// Deleting a folder keeps its chats; they move back to "Your chats".
+export async function deleteFolder(id: string): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { error } = await sb.from("folders").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export async function moveConversation(id: string, folderId: string | null): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { error } = await sb.from("conversations").update({ folder_id: folderId }).eq("id", id);
+  if (error) throw error;
+}
+
+// Turn sharing on (returns the token) or off (null).
+export async function setSharing(id: string, on: boolean): Promise<string | null> {
+  const sb = supabase();
+  if (!sb) return null;
+  const token = on ? crypto.randomUUID().replaceAll("-", "") + crypto.randomUUID().replaceAll("-", "").slice(0, 8) : null;
+  const { error } = await sb.from("conversations").update({ share_token: token }).eq("id", id);
+  if (error) throw error;
+  return token;
+}
+
+export async function loadSharedChat(token: string): Promise<SharedRow[]> {
+  const sb = supabase();
+  if (!sb) return [];
+  const { data, error } = await sb.rpc("get_shared_chat", { p_token: token });
+  if (error) throw error;
+  return (data ?? []) as SharedRow[];
 }
