@@ -13,6 +13,7 @@ from app.registry import Model, candidates
 
 FIRST_TOKEN_TIMEOUT = 20  # seconds to wait for a model to start answering
 _cooldown: dict[str, float] = {}  # model id -> time it may be tried again
+last_error: dict[str, str] = {}  # model id -> short reason (never chat text)
 
 SYSTEM = (
     "You are TAIZU, a helpful AI assistant made by AIVIZOR. Answer in the language the user writes in. "
@@ -50,16 +51,20 @@ async def route(messages: list[dict], category: str, mode: str, safe: bool, tone
                 answer += piece
                 yield {"type": "delta", "text": piece}
             yield {"type": "done", "model": m.label}
+            last_error.pop(m.id, None)
             return
         except StopAsyncIteration:
             if answer:
                 yield {"type": "done", "model": m.label}
                 return
             _cooldown[m.id] = time.monotonic() + 60
+            last_error[m.id] = "empty answer"
         except asyncio.TimeoutError:
             _cooldown[m.id] = time.monotonic() + 120
+            last_error[m.id] = "too slow to start"
         except ProviderError as e:
             _cooldown[m.id] = time.monotonic() + e.cooldown
+            last_error[m.id] = str(e).split(": ", 1)[-1]
         finally:
             await gen.aclose()
     if answer:
