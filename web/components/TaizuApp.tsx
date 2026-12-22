@@ -11,7 +11,7 @@ import {
 import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
-  listFolders, createFolder, deleteFolder, moveConversation, setSharing,
+  listFolders, createFolder, loadSharedChat, CONTINUE_KEY, deleteFolder, moveConversation, setSharing,
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
@@ -39,6 +39,7 @@ export default function TaizuApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(() => supabase() === null);
   const [askSignIn, setAskSignIn] = useState(false);
+  const [continuing, setContinuing] = useState(false);
   const [chats, setChats] = useState<Conversation[]>([]);
   const [activeChat, setActiveChat] = useState<string | null>(null);
   const [find, setFind] = useState("");
@@ -55,6 +56,11 @@ export default function TaizuApp() {
   const [shareOpen, setShareOpen] = useState(false);
   const [shareBusy, setShareBusy] = useState(false);
   const [copied, setCopied] = useState(false);
+  // Drag a chat onto a folder (mouse: drag; touch: press and hold, then drag)
+  const [drag, setDrag] = useState<{ id: string; title: string; x: number; y: number } | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const dragRef = useRef<{ id: string; title: string; sx: number; sy: number; touch: boolean; live: boolean; timer: number } | null>(null);
+  const justDragged = useRef(false);
 
   const tryBtn = useRef<HTMLButtonElement>(null);
   const bigLogo = useRef<SVGSVGElement>(null);
@@ -162,6 +168,24 @@ export default function TaizuApp() {
     } catch { setNotice("Couldn't load your chats. Check your connection."); }
   }, []);
 
+  // Copy a shared chat into this account so the user can keep talking.
+  const continueShared = useCallback(async (token: string) => {
+    try {
+      const rows = await loadSharedChat(token);
+      if (!rows.length) { setNotice("That shared chat isn't available any more."); return; }
+      const c = await createConversation(rows[0].title);
+      for (const r of rows) await saveMessage(c.id, { role: r.role, content: r.content, model: r.model ?? undefined });
+      setActiveChat(c.id);
+      setMessages(rows.map((r, i) => ({ id: `s${i}`, from: r.role === "user" ? "user" : "taizu", text: r.content, model: r.model ?? undefined })));
+      setNotice("This chat is now in your account. Continue below.");
+      const [list, f] = await Promise.all([listConversations(), listFolders()]);
+      setChats(list);
+      setFolders(f);
+    } catch {
+      setNotice("Couldn't copy this chat. Please try again.");
+    }
+  }, []);
+
   // The signature "Try TAIZU AI" animation into the app.
   const enterApp = useCallback(() => {
     if (startedRef.current) return;
@@ -202,17 +226,29 @@ export default function TaizuApp() {
     const apply = (u: User | null) => {
       setUser(u);
       setAuthReady(true);
+      let token: string | null = null;
+      try { token = sessionStorage.getItem(CONTINUE_KEY); } catch {}
       if (u) {
-        refreshChats();
         let flagged = false;
         try { flagged = sessionStorage.getItem(START_FLAG) === "1"; sessionStorage.removeItem(START_FLAG); } catch {}
-        if (flagged) setTimeout(enterApp, 300);
+        if (token) {
+          try { sessionStorage.removeItem(CONTINUE_KEY); } catch {}
+          setContinuing(false);
+          setTimeout(enterApp, 300);
+          continueShared(token).catch(() => {});
+        } else {
+          refreshChats();
+          if (flagged) setTimeout(enterApp, 300);
+        }
+      } else if (token) {
+        setContinuing(true);
+        setAskSignIn(true);
       }
     };
     sb.auth.getSession().then(({ data }) => apply(data.session?.user ?? null));
     const { data } = sb.auth.onAuthStateChange((_e, session) => apply(session?.user ?? null));
     return () => data.subscription.unsubscribe();
-  }, [enterApp, refreshChats]);
+  }, [enterApp, refreshChats, continueShared]);
 
   // Soft cursor glow on glass panels.
   useEffect(() => {
@@ -411,6 +447,66 @@ export default function TaizuApp() {
     catch { setNotice("Couldn't copy. Select the link and copy it."); }
   };
 
+  const dropTarget = (x: number, y: number) => {
+    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]");
+    return el ? el.dataset.drop ?? null : null;
+  };
+
+  const startDrag = (e: React.PointerEvent, c: Conversation) => {
+    if (e.button !== 0 || !user) return;
+    const touch = e.pointerType !== "mouse";
+    const d = { id: c.id, title: c.title, sx: e.clientX, sy: e.clientY, touch, live: false, timer: 0 };
+    dragRef.current = d;
+    if (touch) {
+      d.timer = window.setTimeout(() => {
+        d.live = true;
+        navigator.vibrate?.(12);
+        setDrag({ id: d.id, title: d.title, x: d.sx, y: d.sy });
+      }, 380);
+    }
+  };
+
+  useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const far = Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 8;
+      if (!d.live) {
+        if (!far) return;
+        if (d.touch) { clearTimeout(d.timer); dragRef.current = null; return; } // finger moved first: it's a scroll
+        d.live = true;
+      }
+      setDrag({ id: d.id, title: d.title, x: e.clientX, y: e.clientY });
+      setDropOn(dropTarget(e.clientX, e.clientY));
+    };
+    const end = (e: PointerEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      clearTimeout(d.timer);
+      dragRef.current = null;
+      if (d.live) {
+        justDragged.current = true;
+        setTimeout(() => (justDragged.current = false), 50);
+        const t = e.type === "pointerup" ? dropTarget(e.clientX, e.clientY) : null;
+        if (t) moveChat(d.id, t === "none" ? null : t);
+      }
+      setDrag(null);
+      setDropOn(null);
+    };
+    // While dragging by touch, stop the page from scrolling under the finger
+    const noScroll = (e: TouchEvent) => { if (dragRef.current?.live) e.preventDefault(); };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
+    window.addEventListener("touchmove", noScroll, { passive: false });
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      window.removeEventListener("touchmove", noScroll);
+    };
+  });
+
   const newChat = () => {
     setMenuOpen(false);
     setActiveChat(null);
@@ -455,8 +551,8 @@ export default function TaizuApp() {
         <div className="signin-wrap" onClick={() => setAskSignIn(false)}>
           <div className="signin glass" role="dialog" aria-labelledby="signin-title" onClick={(e) => e.stopPropagation()}>
             <Logo className="signin-logo" weight={8} aria-hidden="true" />
-            <h2 id="signin-title">Sign in to TAIZU</h2>
-            <p>Your chats are saved to your account, on every device.</p>
+            <h2 id="signin-title">{continuing ? "Sign in to continue this chat" : "Sign in to TAIZU"}</h2>
+            <p>{continuing ? "The shared chat is copied into your account, so you can keep talking. The original stays as it is." : "Your chats are saved to your account, on every device."}</p>
             <button className="google-btn" onClick={signInWithGoogle}>
               <svg viewBox="0 0 48 48" aria-hidden="true">
                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -495,6 +591,12 @@ export default function TaizuApp() {
         </div>
       )}
 
+      {drag && (
+        <div className="drag-ghost glass" style={{ transform: `translate(${drag.x + 18}px, ${drag.y + 16}px)` }} aria-hidden="true">
+          <IconChat /><span>{drag.title}</span>
+        </div>
+      )}
+
       <div className={`app ${started ? "show" : ""}`}>
         <aside className={`sidebar glass ${menuOpen ? "open" : ""}`} aria-label="Sidebar">
           <div className="top">
@@ -526,7 +628,7 @@ export default function TaizuApp() {
                 )}
                 <div className="list">
                   {folders.map((f) => (
-                    <div key={f.id} className={`item chat ${folderView === f.id ? "on" : ""}`}>
+                    <div key={f.id} data-drop={f.id} className={`item chat ${folderView === f.id ? "on" : ""} ${dropOn === f.id ? "drop" : ""}`}>
                       <button className="chat-open" onClick={() => setFolderView((v) => (v === f.id ? null : f.id))} aria-pressed={folderView === f.id}>
                         <IconFolder /><span>{f.name}</span><em>{chats.filter((c) => c.folder_id === f.id).length}</em>
                       </button>
@@ -544,15 +646,21 @@ export default function TaizuApp() {
                 </div>
               </>
             )}
-            <div className="lbl row">
-              <span>{!user ? "Sign in to save chats" : viewName ?? "Your chats"}</span>
+            <div className={`lbl row ${drag ? "drop-zone" : ""} ${dropOn === "none" ? "drop" : ""}`} data-drop={drag ? "none" : undefined}>
+              <span>{drag ? "Drop here to remove from folder" : !user ? "Sign in to save chats" : viewName ?? "Your chats"}</span>
               {viewName && <button className="text-btn small" onClick={() => setFolderView(null)}>All chats</button>}
             </div>
             <div className="list">
               {shownChats.map((c) => (
                 <div key={c.id} className="chat-wrap">
-                  <div className={`item chat ${c.id === activeChat ? "on" : ""}`}>
-                    <button className="chat-open" onClick={() => openChat(c.id)}><IconChat /><span>{c.title}</span></button>
+                  <div className={`item chat ${c.id === activeChat ? "on" : ""} ${drag?.id === c.id ? "lifted" : ""}`}>
+                    <button
+                      className="chat-open"
+                      onPointerDown={(e) => startDrag(e, c)}
+                      onClick={() => { if (!justDragged.current) openChat(c.id); }}
+                      onContextMenu={(e) => { if (dragRef.current?.touch) e.preventDefault(); }}
+                      draggable={false}
+                    ><IconChat /><span>{c.title}</span></button>
                     <button className="chat-del" onClick={() => setMoveFor((m) => (m === c.id ? null : c.id))} aria-label={`Move ${c.title} to a folder`} aria-expanded={moveFor === c.id} title="Move to folder">
                       <IconFolder />
                     </button>
