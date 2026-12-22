@@ -17,18 +17,45 @@ function country(): Promise<string> {
   return countryP;
 }
 
+// The free server sleeps when idle. Wake it early so the first message is quick.
+export function warmUp(): void {
+  if (API_URL) fetch(`${API_URL}/health`, { cache: "no-store" }).catch(() => {});
+}
+
+// Wait until the server answers /health (up to about 90 seconds).
+async function waitForServer(onWaiting: () => void): Promise<boolean> {
+  onWaiting();
+  for (let i = 0; i < 30; i++) {
+    try {
+      const r = await fetch(`${API_URL}/health`, { cache: "no-store" });
+      if (r.ok && (r.headers.get("content-type") ?? "").includes("json")) return true;
+    } catch {}
+    await new Promise((res) => setTimeout(res, 3000));
+  }
+  return false;
+}
+
 export async function streamChat(
   body: { messages: { role: "user" | "assistant"; content: string }[]; mode: "best" | "fast"; safe: boolean; tone?: string },
   onEvent: (e: ChatEvent) => void,
-  signal?: AbortSignal,
+  onWaking: () => void = () => {},
 ): Promise<void> {
   const token = (await supabase()?.auth.getSession())?.data.session?.access_token;
-  const r = await fetch(`${API_URL}/chat`, {
+  const payload = JSON.stringify({ ...body, country: (await country()) || undefined });
+  const post = () => fetch(`${API_URL}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
-    body: JSON.stringify({ ...body, country: (await country()) || undefined }),
-    signal,
+    body: payload,
   });
+  let r: Response;
+  try {
+    r = await post();
+    if (r.status === 502 || r.status === 503 || !(r.headers.get("content-type") ?? "").match(/event-stream|json/)) throw new Error("waking");
+  } catch {
+    // Server asleep or restarting: wake it, then send once more.
+    if (!(await waitForServer(onWaking))) throw new Error("unreachable");
+    r = await post();
+  }
   if (!r.ok || !r.body) {
     let message = "TAIZU couldn't answer right now. Please try again.";
     try { message = (await r.json()).detail ?? message; } catch {}
