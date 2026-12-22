@@ -103,10 +103,10 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .main .menu { display: none; }
 .scrim { display: none; }
 .thread {
-  flex: 1; overflow: auto; padding: 24px clamp(8px, 4vw, 64px) 150px; display: flex; flex-direction: column; gap: 18px; scroll-behavior: smooth;
+  flex: 1; overflow: auto; padding: 64px clamp(8px, 4vw, 64px) 150px; display: flex; flex-direction: column; gap: 18px; scroll-behavior: smooth;
   /* Scroll edge: like iOS, text fades as it slides under the floating chat bar */
-  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 28px, #000 calc(100% - 150px), transparent calc(100% - 70px));
-  mask-image: linear-gradient(to bottom, transparent 0, #000 28px, #000 calc(100% - 150px), transparent calc(100% - 70px));
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 56px, #000 calc(100% - 150px), transparent calc(100% - 70px));
+  mask-image: linear-gradient(to bottom, transparent 0, #000 56px, #000 calc(100% - 150px), transparent calc(100% - 70px));
 }
 .hello { margin: auto; text-align: center; color: var(--quiet); }
 .hello h1 { color: var(--ink); font-size: clamp(30px, 4vw, 44px); line-height: 1.08; margin: 0 0 8px; font-weight: 700; }
@@ -191,7 +191,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .try-btn:disabled { cursor: default; }
 
 /* Notices */
-.notice { position: absolute; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); border-radius: 18px; padding: 10px 10px 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; z-index: 3; }
+.notice { position: absolute; left: 50%; top: 64px; animation: noticeIn 0.35s ease-out; transform: translateX(-50%); width: min(560px, calc(100% - 24px)); border-radius: 18px; padding: 10px 10px 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; z-index: 3; }
 
 
 /* Folders, move menu and sharing */
@@ -246,6 +246,17 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .share-continue { position: fixed; left: 50%; bottom: max(18px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 3; display: grid; justify-items: center; gap: 6px; width: min(92vw, 420px); padding: 14px; border-radius: 22px; background: linear-gradient(180deg, rgba(40, 40, 46, 0.55), rgba(24, 24, 28, 0.62)); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); border: 1px solid rgba(255, 255, 255, 0.08); text-align: center; }
 .share-continue .btn { width: 100%; justify-content: center; min-height: 48px; text-decoration: none; font-weight: 600; }
 .share-continue span { font-size: 12.5px; color: var(--quiet); }
+
+
+@keyframes noticeIn { from { opacity: 0; transform: translate(-50%, -8px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+/* Safe mode */
+.safe-toggle.on { color: var(--ink); background: rgba(255, 255, 255, 0.1); box-shadow: 0 0 16px rgba(255, 255, 255, 0.16); }
+.bar:has(.safe-toggle.on) { box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.12), 0 0 28px rgba(255, 255, 255, 0.06); }
+.model-btn.safe svg.i { width: 18px; height: 18px; flex: none; }
+.badge svg.i { width: 13px; height: 13px; }
+.badge em { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); margin-left: 2px; }
+.msg .failed { color: var(--quiet); }
 
 @media (max-width: 760px) {
   .app { grid-template-columns: minmax(0, 1fr); padding: 10px; }

@@ -1,0 +1,19 @@
+"""Per-user soft daily limits, so one person can't use up everyone's free quota."""
+import datetime as dt
+
+from app import config
+
+_counts: dict[tuple[str, str, bool], int] = {}
+
+
+def take(user_id: str, safe: bool) -> bool:
+    day = dt.date.today().isoformat()
+    key = (user_id, day, safe)
+    limit = config.SAFE_DAILY_LIMIT if safe else config.DAILY_LIMIT
+    if _counts.get(key, 0) >= limit:
+        return False
+    _counts[key] = _counts.get(key, 0) + 1
+    if len(_counts) > 50000:  # forget old days
+        for k in [k for k in _counts if k[1] != day]:
+            del _counts[k]
+    return True
