@@ -1,0 +1,58 @@
+"""Loads models.json and picks the ordered list of models for a request."""
+import json
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from app.providers.openai_compat import PROVIDERS
+
+# European Economic Area, United Kingdom and Switzerland.
+EEA_UK_CH = frozenset(
+    "AT BE BG HR CY CZ DK EE FI FR DE GR HU IE IT LV LT LU MT NL PL PT RO SK SI ES SE IS LI NO GB CH".split()
+)
+REGION_SETS = {"EEA_UK_CH": EEA_UK_CH}
+
+
+@dataclass(frozen=True)
+class Model:
+    id: str
+    label: str
+    provider: str
+    model: str
+    privacy: str
+    best: tuple[str, ...] = field(default_factory=tuple)
+    fast: tuple[str, ...] = field(default_factory=tuple)
+    blocked: frozenset[str] = frozenset()
+
+
+def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
+    raw = json.loads(path.read_text())["models"]
+    out = []
+    for m in raw:
+        if m["provider"] not in PROVIDERS:
+            raise ValueError(f"Unknown provider {m['provider']} for {m['id']}")
+        if m["privacy"] not in ("safe", "standard"):
+            raise ValueError(f"privacy must be safe or standard for {m['id']}")
+        blocked = REGION_SETS[m["blocked_regions"]] if m.get("blocked_regions") else frozenset()
+        out.append(Model(m["id"], m["label"], m["provider"], m["model"], m["privacy"],
+                         tuple(m.get("best", [])), tuple(m.get("fast", [])), blocked))
+    return out
+
+
+MODELS = load()
+
+
+def candidates(category: str, mode: str, safe: bool, models: list[Model] | None = None,
+               country: str | None = None) -> list[Model]:
+    """Best or fast models for this category first, then any other model as a backup.
+
+    In Safe mode only models marked 'safe' can ever be chosen, even as a fallback.
+    A model with blocked regions is skipped when the user's country is there or unknown.
+    """
+    pool = [m for m in (models or MODELS) if not safe or m.privacy == "safe"]
+    pool = [m for m in pool if not m.blocked or (country and country not in m.blocked)]
+    if category == "vision":
+        pool = [m for m in pool if "vision" in m.best or "vision" in m.fast]
+    first = [m for m in pool if category in (m.fast if mode == "fast" else m.best)]
+    second = [m for m in pool if m not in first and category in (m.best + m.fast)]
+    rest = [m for m in pool if m not in first and m not in second and category != "vision"]
+    return first + second + rest

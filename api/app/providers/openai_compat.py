@@ -1,0 +1,76 @@
+"""One client for every provider TAIZU uses: they all speak the OpenAI chat format.
+
+Privacy: message text is sent to the provider and streamed back. It is never logged here.
+"""
+import json
+import os
+from collections.abc import AsyncIterator
+
+import httpx
+
+
+class ProviderError(Exception):
+    """A provider failed. `cooldown` says how many seconds to skip it."""
+
+    def __init__(self, message: str, cooldown: int = 60):
+        super().__init__(message)
+        self.cooldown = cooldown
+
+
+def _cf_url() -> str:
+    return f"https://api.cloudflare.com/client/v4/accounts/{os.getenv('CLOUDFLARE_ACCOUNT_ID', '')}/ai/v1/chat/completions"
+
+
+# name -> (url builder, env var with the key, extra body for every request)
+PROVIDERS: dict[str, tuple] = {
+    "openrouter": (lambda: "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", {}),
+    "zai": (lambda: "https://api.z.ai/api/paas/v4/chat/completions", "ZAI_API_KEY", {}),
+    "groq": (lambda: "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", {}),
+    "cloudflare": (_cf_url, "CLOUDFLARE_API_TOKEN", {}),
+    "gemini": (lambda: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", {}),
+}
+
+_client = httpx.AsyncClient(timeout=httpx.Timeout(connect=8, read=40, write=20, pool=8))
+
+
+def has_key(provider: str) -> bool:
+    return bool(os.getenv(PROVIDERS[provider][1]))
+
+
+async def stream(provider: str, model: str, messages: list[dict], safe: bool) -> AsyncIterator[str]:
+    url_for, key_env, extra = PROVIDERS[provider]
+    key = os.getenv(key_env)
+    if not key:
+        raise ProviderError(f"{provider}: no key", cooldown=3600)
+    body = {"model": model, "messages": messages, "stream": True, **extra}
+    if provider == "openrouter":
+        # Never route to providers that may train on or publish prompts.
+        body["provider"] = {"data_collection": "deny", "zdr": True} if safe else {"allow_fallbacks": True}
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    if provider == "openrouter":
+        headers.update({"HTTP-Referer": "https://taizu-six.vercel.app", "X-Title": "TAIZU"})
+    try:
+        async with _client.stream("POST", url_for(), json=body, headers=headers) as r:
+            if r.status_code != 200:
+                await r.aread()
+                # 429: out of quota for now. 404: model id changed. Others: short pause.
+                cool = {429: 600, 402: 3600, 404: 3600, 401: 3600, 403: 3600}.get(r.status_code, 60)
+                raise ProviderError(f"{provider}/{model}: HTTP {r.status_code}", cooldown=cool)
+            async for line in r.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    return
+                try:
+                    chunk = json.loads(data)
+                except json.JSONDecodeError:
+                    continue
+                if chunk.get("error"):
+                    raise ProviderError(f"{provider}/{model}: stream error")
+                choices = chunk.get("choices") or [{}]
+                piece = (choices[0].get("delta") or {}).get("content")
+                if piece:
+                    yield piece
+    except httpx.HTTPError as e:
+        raise ProviderError(f"{provider}/{model}: {type(e).__name__}") from None

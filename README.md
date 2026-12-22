@@ -53,3 +53,11 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 
 - API keys and passwords never go in code, commits or chat. They are set only in the Vercel, Render or Supabase dashboards. See `.env.example` for the names.
 - Every AI call goes through the backend, never from the browser.
+
+## Smart Router and Safe mode (Phase 2)
+
+- Models live in `api/app/models.json`. Add, remove or reorder models there; no code change is needed. After adding keys, run `python -m app.check_models` in `api/` to confirm every model id exists.
+- **Best / Fast**: the router tries the top model for the category, then the next one if it is slow or fails. If a model stops mid-answer, the next one continues the same answer.
+- **Safe mode**: only models marked `"privacy": "safe"` can ever answer, even as a fallback. A model is marked safe only when its provider's official terms say it does not keep user content or train on it (Cloudflare Workers AI, Groq). On OpenRouter, Safe mode requests also send `data_collection: deny` and `zdr: true`.
+- The backend never logs chat text (`--no-access-log`, no body logging).
+- Local test without keys: `TAIZU_FAKE_PROVIDERS=1 uvicorn app.main:app --port 8765`.

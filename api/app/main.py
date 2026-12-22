@@ -1,18 +1,54 @@
-"""TAIZU backend. Every AI request will pass through here, so API keys never reach the browser."""
-from fastapi import FastAPI
+"""TAIZU backend. Every AI request passes through here, so API keys never reach the browser.
+
+Privacy: chat text is passed to the chosen model and streamed back. It is never written to logs.
+"""
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from typing import Literal
+
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 
-from app import config
+from app import config, limits
+from app.auth import current_user
+from app.registry import MODELS
 from app.router.categories import detect_category
+from app.router.smart import route
 
-app = FastAPI(title="TAIZU API", version="0.1.0")
+app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
     allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+@app.middleware("http")
+async def security_headers(request, call_next):
+    resp = await call_next(request)
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["Referrer-Policy"] = "no-referrer"
+    resp.headers["Cache-Control"] = "no-store"
+    return resp
+
+
+class Msg(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str = Field(max_length=32000)
+
+
+class ChatIn(BaseModel):
+    messages: list[Msg] = Field(min_length=1, max_length=60)
+    mode: Literal["best", "fast"] = "best"
+    safe: bool = False
+    section: Literal["chat", "code", "image"] | None = None
+    tone: str | None = Field(default=None, max_length=40)
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
 
 
 @app.get("/health")
@@ -20,7 +56,37 @@ def health() -> dict:
     return {"status": "ok", "service": "taizu-api", "env": config.APP_ENV}
 
 
+@app.get("/models")
+def models() -> dict:
+    """Public list for the model menu, including which ones Safe mode can use."""
+    return {"models": [{"id": m.id, "label": m.label, "safe": m.privacy == "safe", "best": m.best, "fast": m.fast} for m in MODELS]}
+
+
 @app.get("/route-preview")
 def route_preview(text: str) -> dict:
-    """Shows which category the Smart Router would pick for a message (Phase 0 preview)."""
     return {"category": detect_category(text)}
+
+
+async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> AsyncIterator[str]:
+    for w in f"This is a test answer from {model}. Safe mode is {'on' if safe else 'off'}.".split(" "):
+        await asyncio.sleep(0.03)
+        yield w + " "
+
+
+@app.post("/chat")
+async def chat(body: ChatIn, user_id: str = Depends(current_user)):
+    if not limits.take(user_id, body.safe):
+        raise HTTPException(429, "You've reached today's limit. It resets tomorrow.")
+    last = body.messages[-1].content
+    category = detect_category(last, section=body.section)
+    if category in ("image", "voice"):
+        category = "chat"  # image and voice arrive in later steps of Phase 2
+    history = [m.model_dump() for m in body.messages[-30:]]
+    kwargs = {"stream_fn": _fake} if config.FAKE_PROVIDERS else {}
+
+    async def events():
+        yield f"data: {json.dumps({'type': 'category', 'category': category})}\n\n"
+        async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, **kwargs):
+            yield f"data: {json.dumps(ev)}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})

@@ -19,3 +19,10 @@ def test_categories():
     assert detect_category("hello there") == "chat"
     assert detect_category("what is this?", has_image=True) == "vision"
     assert detect_category("anything", section="image") == "image"
+
+
+def test_chat_needs_sign_in():
+    from fastapi.testclient import TestClient
+    from app.main import app
+    r = TestClient(app).post("/chat", json={"messages": [{"role": "user", "content": "hi"}]})
+    assert r.status_code in (401, 503)

@@ -1,13 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
-  IconAttach, IconChat, IconCode, IconGlobe, IconImage,
+  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield,
   IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash, IconFolder, IconShare,
 } from "./icons";
+import { API_URL, streamChat } from "@/lib/api";
 import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
@@ -15,7 +16,7 @@ import {
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean };
 type Spot = "button" | "seat" | "corner";
 
 const ZU_W = 150;
@@ -23,6 +24,16 @@ const ZU_H = (ZU_W * 470) / 400;
 const CHAT_SCALE = 0.56;
 const START_FLAG = "taizu-start";
 const ZU_HIDDEN_KEY = "taizu-zu-hidden";
+const SAFE_KEY = "taizu-safe-mode";
+const SAFE_PREVIEW_MODEL = "GLM-5.3";
+const SAFE_EVENT = "taizu-safe-change";
+// Safe mode is remembered on this device.
+const readSafe = () => { try { return localStorage.getItem(SAFE_KEY) === "1"; } catch { return false; } };
+const subscribeSafe = (cb: () => void) => {
+  window.addEventListener(SAFE_EVENT, cb);
+  window.addEventListener("storage", cb);
+  return () => { window.removeEventListener(SAFE_EVENT, cb); window.removeEventListener("storage", cb); };
+};
 
 export default function TaizuApp() {
   const [started, setStarted] = useState(false);
@@ -30,6 +41,7 @@ export default function TaizuApp() {
   const [mood, setMood] = useState<ZuMood>("hello");
   const [role, setRole] = useState<ZuRole>("host");
   const [fast, setFast] = useState(false);
+  const safe = useSyncExternalStore(subscribeSafe, readSafe, () => false);
   const [model, setModel] = useState(PREVIEW_MODELS.chat.best);
   const [modelFade, setModelFade] = useState(false);
   const [input, setInput] = useState("");
@@ -305,6 +317,17 @@ export default function TaizuApp() {
     location.reload();
   };
 
+  const toggleSafe = () => {
+    const on = !safe;
+    try { localStorage.setItem(SAFE_KEY, on ? "1" : "0"); } catch {}
+    window.dispatchEvent(new Event(SAFE_EVENT));
+    setNotice(on
+      ? "Safe mode is on. TAIZU only uses models whose providers don't keep your chats or train on them. Answers may be a little slower."
+      : "Safe mode is off. TAIZU uses the best available model for each question.");
+    if (on) { setModelFade(true); setTimeout(() => { setModel(SAFE_PREVIEW_MODEL); setModelFade(false); }, 250); }
+    else showModel("chat");
+  };
+
   const onType = (v: string) => {
     setInput(v);
     const s: Spot = v.trim() ? "corner" : "seat";
@@ -319,7 +342,7 @@ export default function TaizuApp() {
     setInput("");
     moveZu("seat", true);
     const cat = detectCategory(text);
-    const m = showModel(cat);
+    const m = safe ? SAFE_PREVIEW_MODEL : showModel(cat);
     const mode = fast ? "fast" : "best";
     setRole(ZU_ROLE[cat]);
     setMood("thinking");
@@ -341,12 +364,59 @@ export default function TaizuApp() {
       }
     }
 
+    const finish = (reply: string, usedModel: string, failed = false) => {
+      setMood(failed ? "failed" : "done");
+      if (!failed && user && chatId && reply) {
+        saveMessage(chatId, { role: "assistant", content: reply, model: usedModel, category: cat, mode })
+          .then(refreshChats)
+          .catch(() => setNotice("TAIZU's reply couldn't be saved."));
+      }
+      setTimeout(() => { setMood("idle"); setRole("host"); setBusy(false); }, 1800);
+    };
+
+    // Real answers from the Smart Router.
+    if (API_URL && user) {
+      const id = newLocalId();
+      const history = [...messages, { id: "", from: "user" as const, text }]
+        .filter((x) => x.text && !x.failed)
+        .slice(-30)
+        .map((x) => ({ role: x.from === "user" ? ("user" as const) : ("assistant" as const), content: x.text }));
+      setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe }]);
+      let reply = "";
+      let used = "";
+      const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
+      try {
+        await streamChat({ messages: history, mode, safe }, (ev) => {
+          if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
+          else if (ev.type === "model" || ev.type === "switch") {
+            used = ev.model;
+            patch({ model: ev.model });
+            setModelFade(true);
+            setTimeout(() => { setModel(ev.model); setModelFade(false); }, 250);
+          } else if (ev.type === "delta") {
+            if (!reply) setMood("idle");
+            reply += ev.text;
+            patch({ text: reply });
+          } else if (ev.type === "error") {
+            patch({ text: reply || ev.message, failed: !reply });
+          }
+        });
+      } catch {
+        if (!reply) patch({ text: "TAIZU couldn't reach the server. Check your connection and try again.", failed: true });
+      }
+      patch({ streaming: false });
+      finish(reply, used, !reply);
+      return;
+    }
+
+    // Preview answers (no backend yet, or signed out).
     setTimeout(() => {
       setMood("idle");
       const id = newLocalId();
       const reply = SAMPLE_REPLIES[cat];
       const words = reply.split(" ");
-      setMessages((list) => [...list, { id, from: "taizu", text: "", model: m, streaming: true }]);
+      const shown = safe ? SAFE_PREVIEW_MODEL : m;
+      setMessages((list) => [...list, { id, from: "taizu", text: "", model: shown, streaming: true, safe }]);
       let i = 0;
       const tick = setInterval(() => {
         i++;
@@ -354,13 +424,7 @@ export default function TaizuApp() {
         setMessages((list) => list.map((x) => (x.id === id ? { ...x, text: words.slice(0, i).join(" "), streaming: !done } : x)));
         if (done) {
           clearInterval(tick);
-          setMood("done");
-          if (user && chatId) {
-            saveMessage(chatId, { role: "assistant", content: reply, model: m, category: cat, mode })
-              .then(refreshChats)
-              .catch(() => setNotice("TAIZU's reply couldn't be saved."));
-          }
-          setTimeout(() => { setMood("idle"); setRole("host"); setBusy(false); }, 1800);
+          finish(reply, shown);
         }
       }, 45);
     }, 1800);
@@ -562,6 +626,7 @@ export default function TaizuApp() {
               </svg>
               Continue with Google
             </button>
+            <p className="age-note">TAIZU is for adults. By continuing, you confirm you are 18 or older.</p>
             <button className="text-btn" onClick={() => setAskSignIn(false)}>Not now</button>
           </div>
         </div>
@@ -703,10 +768,10 @@ export default function TaizuApp() {
             <button className="btn" onClick={() => setAskSignIn(true)}>Sign in</button>
           ) : null}
 
-          <button className="btn model-btn" aria-label="Active model">
-            <span className="dot" />
+          <button className={`btn model-btn ${safe ? "safe" : ""}`} aria-label="Active model">
+            {safe ? <IconShield /> : <span className="dot" />}
             <span>
-              <small>{fast ? "Fast" : "Best"}</small>
+              <small>{safe ? "Safe mode" : fast ? "Fast" : "Best"}</small>
               <strong style={{ opacity: modelFade ? 0 : 1 }}>{model}</strong>
             </span>
           </button>
@@ -733,8 +798,8 @@ export default function TaizuApp() {
                   <div key={m.id} className="msg u glass">{m.text}</div>
                 ) : (
                   <div key={m.id} className="msg a">
-                    {m.model && <div className="badge"><span className="dot" />{m.model}</div>}
-                    <div>{m.text}{m.streaming && <span className="cursor" />}</div>
+                    {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
+                    <div className={m.failed ? "failed" : undefined}>{m.text}{m.streaming && <span className="cursor" />}</div>
                   </div>
                 ),
               )
@@ -756,6 +821,16 @@ export default function TaizuApp() {
               aria-label="Message TAIZU"
               autoComplete="off"
             />
+            <button
+              type="button"
+              className={`ic safe-toggle ${safe ? "on" : ""}`}
+              aria-label={safe ? "Safe mode is on. Turn it off" : "Turn on Safe mode"}
+              aria-pressed={safe}
+              title={safe ? "Safe mode on" : "Safe mode"}
+              onClick={toggleSafe}
+            >
+              <IconShield />
+            </button>
             <button type="button" className="ic" aria-label="Web search"><IconGlobe /></button>
             <button type="button" className="ic" aria-label="Voice input"><IconMic /></button>
             <div className="seg" role="group" aria-label="Mode">
@@ -804,7 +879,7 @@ export default function TaizuApp() {
           </g>
         </svg>
       </button>
-      <div className="tag">Preview · replies are samples</div>
+      <div className="tag">{API_URL && user ? (safe ? "Safe mode · not kept, not used for training" : "TAIZU can make mistakes. Check important info.") : "Preview · replies are samples"}</div>
     </>
   );
 }

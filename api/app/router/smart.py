@@ -1,0 +1,69 @@
+"""The Smart Router: try the best model, and switch to the next one on delay or failure.
+
+If a model stops in the middle of an answer, the next model continues the same answer,
+so the user sees one reply in the same chat.
+"""
+import asyncio
+import time
+from collections.abc import AsyncIterator, Callable
+
+from app.providers.openai_compat import ProviderError, has_key
+from app.providers.openai_compat import stream as provider_stream
+from app.registry import Model, candidates
+
+FIRST_TOKEN_TIMEOUT = 20  # seconds to wait for a model to start answering
+_cooldown: dict[str, float] = {}  # model id -> time it may be tried again
+
+SYSTEM = (
+    "You are TAIZU, a helpful AI assistant made by AIVIZOR. Answer in the language the user writes in. "
+    "Be clear and accurate, and say so when you are not sure."
+)
+CONTINUE = "Your previous answer was cut off. Continue it exactly where it stopped. Do not repeat anything or mention the cut."
+
+StreamFn = Callable[[str, str, list[dict], bool], AsyncIterator[str]]
+
+
+def _ready(m: Model, check_keys: bool) -> bool:
+    return _cooldown.get(m.id, 0) <= time.monotonic() and (not check_keys or has_key(m.provider))
+
+
+async def route(messages: list[dict], category: str, mode: str, safe: bool, tone: str | None = None,
+                stream_fn: StreamFn = provider_stream, models: list[Model] | None = None,
+                country: str | None = None) -> AsyncIterator[dict]:
+    """Yields events: {'type':'model'}, {'type':'delta'}, {'type':'switch'}, {'type':'done'} or {'type':'error'}."""
+    system = SYSTEM + (f" Tone: {tone}." if tone else "")
+    convo = [{"role": "system", "content": system}, *messages]
+    answer = ""
+    used: Model | None = None
+    for m in candidates(category, mode, safe, models, country):
+        if not _ready(m, check_keys=stream_fn is provider_stream):
+            continue
+        msgs = convo if not answer else [*convo, {"role": "assistant", "content": answer}, {"role": "user", "content": CONTINUE}]
+        yield {"type": "switch" if used else "model", "model": m.label, "id": m.id, "safe": m.privacy == "safe"}
+        used = m
+        gen = stream_fn(m.provider, m.model, msgs, safe).__aiter__()
+        try:
+            first = await asyncio.wait_for(gen.__anext__(), FIRST_TOKEN_TIMEOUT)
+            answer += first
+            yield {"type": "delta", "text": first}
+            async for piece in gen:
+                answer += piece
+                yield {"type": "delta", "text": piece}
+            yield {"type": "done", "model": m.label}
+            return
+        except StopAsyncIteration:
+            if answer:
+                yield {"type": "done", "model": m.label}
+                return
+            _cooldown[m.id] = time.monotonic() + 60
+        except asyncio.TimeoutError:
+            _cooldown[m.id] = time.monotonic() + 120
+        except ProviderError as e:
+            _cooldown[m.id] = time.monotonic() + e.cooldown
+        finally:
+            await gen.aclose()
+    if answer:
+        yield {"type": "done", "model": used.label if used else ""}
+    else:
+        msg = "Safe mode models are busy right now. Please try again in a minute." if safe else "All models are busy right now. Please try again in a minute."
+        yield {"type": "error", "message": msg}
