@@ -11,10 +11,13 @@ type ZuProps = {
   role: ZuRole;
   className?: string;
   ref?: Ref<HTMLDivElement>;
+  /** When set, Zu can be tapped or activated with Enter/Space. */
+  onActivate?: () => void;
+  label?: string;
 };
 
 // Zu is one SVG whose animations are driven by CSS. We only switch its mood and role.
-export function Zu({ mood, role, className = "", ref }: ZuProps) {
+export function Zu({ mood, role, className = "", ref, onActivate, label }: ZuProps) {
   const host = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -24,10 +27,19 @@ export function Zu({ mood, role, className = "", ref }: ZuProps) {
     svg.dataset.role = role;
   }, [mood, role]);
 
+  const interactive = Boolean(onActivate);
+
   return (
     <div
-      aria-hidden="true"
-      className={className}
+      aria-hidden={interactive ? undefined : true}
+      role={interactive ? "button" : undefined}
+      tabIndex={interactive ? 0 : undefined}
+      aria-label={interactive ? label : undefined}
+      onClick={onActivate}
+      onKeyDown={(e) => {
+        if (onActivate && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onActivate(); }
+      }}
+      className={`${className} ${interactive ? "tappable" : ""}`}
       ref={(el) => {
         host.current = el;
         if (typeof ref === "function") ref(el);

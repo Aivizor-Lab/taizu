@@ -124,8 +124,26 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 @keyframes bl { 50% { opacity: 0; } }
 
 /* Zu */
-.zu-wrap { position: fixed; left: 0; top: 0; width: 150px; z-index: 6; pointer-events: none; transform-origin: 0 0; will-change: transform; }
+/* Zu lives in a window that can be clipped at the chat bar's top edge, so he can slide behind it. */
+.zu-window { position: fixed; left: 0; top: 0; width: 100vw; height: 100%; overflow: hidden; z-index: 6; pointer-events: none; }
+.zu-wrap { position: absolute; left: 0; top: 0; width: 150px; pointer-events: none; transform-origin: 0 0; will-change: transform; }
 .zu-wrap svg { width: 100%; height: auto; display: block; overflow: visible; }
+.zu-wrap.tappable { pointer-events: auto; cursor: pointer; outline: none; }
+.zu-wrap.tappable:focus-visible svg { outline: 2px solid #fff; outline-offset: 4px; border-radius: 24px; }
+
+/* Zu's paws holding the chat bar's edge while he hides behind it */
+.zu-paws { all: unset; position: fixed; z-index: 7; width: 84px; height: 30px; cursor: pointer; opacity: 0; transform: translateY(12px); pointer-events: none; transition: opacity 0.25s, transform 0.35s cubic-bezier(.3, 1.6, .5, 1); }
+.zu-paws.on { opacity: 1; transform: none; pointer-events: auto; }
+.zu-paws svg { width: 100%; height: 100%; display: block; overflow: visible; }
+.zu-paws:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 12px; }
+.zu-paws .paw { transform-box: fill-box; transform-origin: center bottom; animation: pawRest 4.5s ease-in-out infinite; }
+.zu-paws .paw.r { animation-delay: 0.25s; }
+.zu-paws.drum .paw { animation: pawDrum 0.36s ease-in-out infinite alternate; }
+.zu-paws.drum .paw.r { animation-delay: 0.18s; }
+.zu-paws.hop .paw { animation: pawHop 0.6s ease-out 2; }
+@keyframes pawRest { 0%, 88%, 100% { transform: none; } 92% { transform: translateY(-4px); } 96% { transform: none; } }
+@keyframes pawDrum { to { transform: translateY(-5px); } }
+@keyframes pawHop { 50% { transform: translateY(-8px) scale(1.05); } }
 
 
 /* Sign-in sheet */
@@ -177,7 +195,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
   .scrim { position: fixed; inset: 0; z-index: 4; background: rgba(0, 0, 0, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
   .scrim.on { opacity: 1; pointer-events: auto; }
   .zu-wrap { transition: opacity 0.25s; }
-  .zu-wrap.away { opacity: 0; }
+  .zu-wrap.away, .zu-paws.away { opacity: 0; pointer-events: none; }
   .scrim { display: block; }
   .main .menu { display: grid; position: absolute; left: 4px; top: 4px; z-index: 4; }
   .seg { display: none; }

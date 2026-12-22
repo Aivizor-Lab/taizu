@@ -21,6 +21,7 @@ const ZU_W = 150;
 const ZU_H = (ZU_W * 470) / 400;
 const CHAT_SCALE = 0.56;
 const START_FLAG = "taizu-start";
+const ZU_HIDDEN_KEY = "taizu-zu-hidden";
 
 export default function TaizuApp() {
   const [started, setStarted] = useState(false);
@@ -42,6 +43,9 @@ export default function TaizuApp() {
   const [find, setFind] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
   const [notice, setNotice] = useState("");
+  const [pawsOn, setPawsOn] = useState(false);
+  const [clipH, setClipH] = useState<number | null>(null);
+  const [pawPos, setPawPos] = useState({ x: -200, y: -200 });
 
   const tryBtn = useRef<HTMLButtonElement>(null);
   const bigLogo = useRef<SVGSVGElement>(null);
@@ -53,6 +57,7 @@ export default function TaizuApp() {
   const pos = useRef({ x: 0, y: 0, s: 1 });
   const localId = useRef(1);
   const startedRef = useRef(false);
+  const hiddenRef = useRef(false);
 
   const hasBackend = supabase() !== null;
   const still = () => typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -73,12 +78,16 @@ export default function TaizuApp() {
   }, []);
 
   // Move Zu, with a little hop when asked.
-  const moveZu = useCallback((s: Spot, hop: boolean) => {
+  const moveZu = useCallback((s: Spot, hopIn: boolean) => {
+    let hop = hopIn;
     const el = zuWrap.current;
     if (!el) return;
     spot.current = s;
     const from = pos.current;
-    const to = targetFor(s);
+    const seat = targetFor(s);
+    // While Zu hides behind the chat bar, keep him just below its top edge.
+    const to = hiddenRef.current ? { ...seat, y: seat.y + ZU_H * seat.s + 20 } : seat;
+    if (hiddenRef.current) hop = false;
     const tf = (p: { x: number; y: number; s: number }) => `translate(${p.x}px,${p.y}px) scale(${p.s})`;
     if (hop && !still()) {
       const mid = { x: (from.x + to.x) / 2, y: Math.min(from.y, to.y) - (s === "corner" ? 40 : 110), s: (from.s + to.s) / 2 };
@@ -89,6 +98,51 @@ export default function TaizuApp() {
     }
     pos.current = to;
     el.style.transform = tf(to);
+  }, [targetFor]);
+
+  // The paws sit on the middle of the chat bar's top edge.
+  const placePaws = useCallback(() => {
+    const r = bar.current?.getBoundingClientRect();
+    if (!r) return;
+    setPawPos({ x: r.left + r.width / 2 - 42, y: r.top - 20 });
+    if (hiddenRef.current) setClipH(r.top);
+  }, []);
+
+  // Tap Zu: he slides down behind the chat bar and leaves his paws on the edge.
+  const hideZu = useCallback(() => {
+    const el = zuWrap.current, r = bar.current?.getBoundingClientRect();
+    if (!el || !r || hiddenRef.current) return;
+    hiddenRef.current = true;
+    try { localStorage.setItem(ZU_HIDDEN_KEY, "1"); } catch {}
+    setClipH(r.top);
+    placePaws();
+    const from = pos.current;
+    const to = { ...from, y: from.y + ZU_H * from.s + 20 };
+    const tf = (p: { x: number; y: number; s: number }) => `translate(${p.x}px,${p.y}px) scale(${p.s})`;
+    if (!still()) el.animate([{ transform: tf(from) }, { transform: tf({ ...from, y: from.y - 10 }), offset: 0.25 }, { transform: tf(to) }], { duration: 480, easing: "cubic-bezier(.5,0,.8,.4)" });
+    pos.current = to;
+    el.style.transform = tf(to);
+    setTimeout(() => setPawsOn(true), still() ? 0 : 380);
+  }, [placePaws]);
+
+  // Tap the paws: Zu climbs back up.
+  const showZu = useCallback(() => {
+    const el = zuWrap.current;
+    if (!el || !hiddenRef.current) return;
+    hiddenRef.current = false;
+    try { localStorage.removeItem(ZU_HIDDEN_KEY); } catch {}
+    setPawsOn(false);
+    const from = pos.current;
+    const to = targetFor(spot.current);
+    const tf = (p: { x: number; y: number; s: number }) => `translate(${p.x}px,${p.y}px) scale(${p.s})`;
+    const done = () => setClipH(null);
+    if (!still()) {
+      el.animate([{ transform: tf(from) }, { transform: tf({ ...to, y: to.y - 34 }), offset: 0.6 }, { transform: tf(to) }], { duration: 650, easing: "cubic-bezier(.3,.7,.3,1)" }).onfinish = done;
+    } else done();
+    pos.current = to;
+    el.style.transform = tf(to);
+    setMood("hello");
+    setTimeout(() => setMood((m) => (m === "hello" ? "idle" : m)), 1500);
   }, [targetFor]);
 
   const refreshChats = useCallback(async () => {
@@ -115,15 +169,18 @@ export default function TaizuApp() {
       ).onfinish = dock;
     } else dock();
     setTimeout(() => moveZu("seat", true), still() ? 0 : 350);
-  }, [moveZu]);
+    let wantsHidden = false;
+    try { wantsHidden = localStorage.getItem(ZU_HIDDEN_KEY) === "1"; } catch {}
+    if (wantsHidden) setTimeout(hideZu, still() ? 0 : 1500);
+  }, [moveZu, hideZu]);
 
   // Place Zu on first paint and keep it in place on resize.
   useEffect(() => {
     moveZu("button", false);
-    const onResize = () => moveZu(spot.current, false);
+    const onResize = () => { moveZu(spot.current, false); placePaws(); };
     addEventListener("resize", onResize);
     return () => removeEventListener("resize", onResize);
-  }, [moveZu]);
+  }, [moveZu, placePaws]);
 
   // Sign-in state. Coming back from Google, go straight into the app.
   useEffect(() => {
@@ -457,7 +514,43 @@ export default function TaizuApp() {
         </section>
       </div>
 
-      <Zu ref={zuWrap} mood={mood} role={role} className={`zu-wrap ${menuOpen ? "away" : ""}`} />
+      <div className="zu-window" style={clipH !== null ? { height: clipH } : undefined}>
+        <Zu
+          ref={zuWrap}
+          mood={mood}
+          role={role}
+          className={`zu-wrap ${menuOpen ? "away" : ""}`}
+          onActivate={started && !pawsOn ? hideZu : undefined}
+          label="Hide Zu behind the chat bar"
+        />
+      </div>
+      <button
+        className={`zu-paws ${pawsOn ? "on" : ""} ${pawsOn && mood === "thinking" ? "drum" : ""} ${pawsOn && mood === "done" ? "hop" : ""} ${menuOpen ? "away" : ""}`}
+        style={{ left: pawPos.x, top: pawPos.y }}
+        onClick={showZu}
+        aria-label="Bring Zu back"
+        tabIndex={pawsOn ? 0 : -1}
+        aria-hidden={!pawsOn}
+      >
+        <svg viewBox="0 0 84 30" aria-hidden="true">
+          <g className="paw l">
+            <path d="M10 4 h22 v12 h-22 z" fill="#f6c344" />
+            <ellipse cx="21" cy="15" rx="14" ry="9" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <circle cx="12.5" cy="23" r="5" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <circle cx="21" cy="25" r="5" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <circle cx="29.5" cy="23" r="5" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <ellipse cx="21" cy="16" rx="11" ry="6" fill="#fff" />
+          </g>
+          <g className="paw r">
+            <path d="M52 4 h22 v12 h-22 z" fill="#f6c344" />
+            <ellipse cx="63" cy="15" rx="14" ry="9" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <circle cx="54.5" cy="23" r="5" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <circle cx="63" cy="25" r="5" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <circle cx="71.5" cy="23" r="5" fill="#fff" stroke="#e0a22c" strokeWidth="2.5" />
+            <ellipse cx="63" cy="16" rx="11" ry="6" fill="#fff" />
+          </g>
+        </svg>
+      </button>
       <div className="tag">Preview · replies are samples</div>
     </>
   );
