@@ -4,16 +4,18 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
+import { canListen, canSpeak, listen, speak } from "@/lib/speech";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
-  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield,
+  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings,
   IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash, IconFolder, IconShare,
 } from "./icons";
 import { API_URL, streamChat, warmUp } from "@/lib/api";
 import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
-  listFolders, createFolder, loadSharedChat, CONTINUE_KEY, deleteFolder, moveConversation, setSharing,
+  listFolders, createFolder, loadSharedChat, CONTINUE_KEY,
+  loadTone, saveTone, deleteLastAnswer, exportMyData, TONES, type Tone, deleteFolder, moveConversation, setSharing,
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
@@ -53,6 +55,15 @@ export default function TaizuApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(() => supabase() === null);
   const [askSignIn, setAskSignIn] = useState(false);
+  const [tone, setTone] = useState<Tone>("friendly");
+  const [temp, setTemp] = useState(false); // temporary chat: never saved
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [speaking, setSpeaking] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState<string | null>(null);
+  const stopRef = useRef<(() => void) | null>(null);
+  const stopListen = useRef<(() => void) | null>(null);
+  const stopSpeak = useRef<(() => void) | null>(null);
   const [continuing, setContinuing] = useState(false);
   const [chats, setChats] = useState<Conversation[]>([]);
   const [activeChat, setActiveChat] = useState<string | null>(null);
@@ -244,6 +255,7 @@ export default function TaizuApp() {
       try { token = sessionStorage.getItem(CONTINUE_KEY); } catch {}
       if (u) {
         warmUp();
+        loadTone(u.id).then(setTone).catch(() => {});
         let flagged = false;
         try { flagged = sessionStorage.getItem(START_FLAG) === "1"; sessionStorage.removeItem(START_FLAG); } catch {}
         if (token) {
@@ -281,7 +293,7 @@ export default function TaizuApp() {
   // Close the phone sidebar and menus with Escape.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setMenuOpen(false); setAccountOpen(false); setAskSignIn(false); setMoveFor(null); setShareOpen(false); setAddingFolder(false); }
+      if (e.key === "Escape") { setMenuOpen(false); setAccountOpen(false); setAskSignIn(false); setMoveFor(null); setShareOpen(false); setAddingFolder(false); setSettingsOpen(false); }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -337,59 +349,78 @@ export default function TaizuApp() {
     if (s !== spot.current) moveZu(s, true);
   };
 
-  const send = async (e: FormEvent) => {
+  const send = (e: FormEvent) => {
     e.preventDefault();
+    if (busy) { stopRef.current?.(); return; }
     const text = input.trim();
-    if (!text || busy) return;
-    setBusy(true);
+    if (!text) return;
+    stopListen.current?.();
     setInput("");
     moveZu("seat", true);
+    ask(text, false);
+  };
+
+  // Asks TAIZU. With again=true, the last answer is replaced (Regenerate).
+  const ask = async (text: string, again: boolean) => {
+    setBusy(true);
     const cat = detectCategory(text);
     const m = safe ? SAFE_PREVIEW_MODEL : showModel(cat);
     const mode = fast ? "fast" : "best";
     setRole(ZU_ROLE[cat]);
     setMood("thinking");
-    setMessages((list) => [...list, { id: newLocalId(), from: "user", text }]);
+    const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
+    const userMsg: Msg = { id: newLocalId(), from: "user", text };
+    setMessages(again ? base : [...base, userMsg]);
+    const turn = again ? base : [...base, userMsg];
 
-    // Save to the user's account.
+    // Save to the user's account (never for a temporary chat).
     let chatId = activeChat;
-    if (user) {
+    const saving = Boolean(user) && !temp;
+    if (saving) {
       try {
-        if (!chatId) {
-          const c = await createConversation(text, folderView);
-          chatId = c.id;
-          setActiveChat(c.id);
-          setChats((list) => [c, ...list]);
+        if (again) {
+          if (chatId) await deleteLastAnswer(chatId);
+        } else {
+          if (!chatId) {
+            const c = await createConversation(text, folderView);
+            chatId = c.id;
+            setActiveChat(c.id);
+            setChats((list) => [c, ...list]);
+          }
+          await saveMessage(chatId, { role: "user", content: text, category: cat, mode });
         }
-        await saveMessage(chatId, { role: "user", content: text, category: cat, mode });
       } catch {
         setNotice("This message couldn't be saved. It is still shown here.");
       }
     }
 
     const finish = (reply: string, usedModel: string, failed = false) => {
+      stopRef.current = null;
       setMood(failed ? "failed" : "done");
-      if (!failed && user && chatId && reply) {
+      if (!failed && saving && chatId && reply) {
         saveMessage(chatId, { role: "assistant", content: reply, model: usedModel, category: cat, mode })
           .then(refreshChats)
           .catch(() => setNotice("TAIZU's reply couldn't be saved."));
       }
-      setTimeout(() => { setMood("idle"); setRole("host"); setBusy(false); }, 1800);
+      setBusy(false);
+      setTimeout(() => { setMood("idle"); setRole("host"); }, 1800);
     };
 
     // Real answers from the Smart Router.
     if (API_URL && user) {
       const id = newLocalId();
-      const history = [...messages, { id: "", from: "user" as const, text }]
+      const history = turn
         .filter((x) => x.text && !x.failed)
         .slice(-30)
         .map((x) => ({ role: x.from === "user" ? ("user" as const) : ("assistant" as const), content: x.text }));
       setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe }]);
       let reply = "";
       let used = "";
+      const ctrl = new AbortController();
+      stopRef.current = () => ctrl.abort();
       const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
-        await streamChat({ messages: history, mode, safe }, (ev) => {
+        await streamChat({ messages: history, mode, safe, tone }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
           if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
           else if (ev.type === "model" || ev.type === "switch") {
@@ -404,10 +435,14 @@ export default function TaizuApp() {
           } else if (ev.type === "error") {
             patch({ text: reply || ev.message, failed: !reply });
           }
-        }, () => setNotice(WAKING));
+        }, () => setNotice(WAKING), ctrl.signal);
       } catch {
         setNotice((n) => (n === WAKING ? "" : n));
-        if (!reply) patch({ text: "TAIZU couldn't reach the server. Check your connection and try again.", failed: true });
+        if (ctrl.signal.aborted) {
+          if (!reply) patch({ text: "Stopped.", failed: true });
+        } else if (!reply) {
+          patch({ text: "TAIZU couldn't reach the server. Check your connection and try again.", failed: true });
+        }
       }
       patch({ streaming: false });
       finish(reply, used, !reply);
@@ -415,7 +450,7 @@ export default function TaizuApp() {
     }
 
     // Preview answers (no backend yet, or signed out).
-    setTimeout(() => {
+    const wait = setTimeout(() => {
       setMood("idle");
       const id = newLocalId();
       const reply = SAMPLE_REPLIES[cat];
@@ -432,11 +467,84 @@ export default function TaizuApp() {
           finish(reply, shown);
         }
       }, 45);
+      stopRef.current = () => {
+        clearInterval(tick);
+        setMessages((list) => list.map((x) => (x.id === id ? { ...x, streaming: false } : x)));
+        finish(words.slice(0, i).join(" "), shown, i === 0);
+      };
     }, 1800);
+    stopRef.current = () => { clearTimeout(wait); finish("", m, true); };
+  };
+
+  const regenerate = () => {
+    if (busy) return;
+    const lastUser = [...messages].reverse().find((x) => x.from === "user");
+    if (lastUser) ask(lastUser.text, true);
+  };
+
+  const copyAnswer = (m: Msg) => {
+    navigator.clipboard?.writeText(m.text).then(() => {
+      setCopiedId(m.id);
+      setTimeout(() => setCopiedId(null), 1500);
+    }).catch(() => setNotice("Couldn't copy. Select the text and copy it."));
+  };
+
+  const toggleSpeak = (m: Msg) => {
+    if (speaking === m.id) { stopSpeak.current?.(); return; }
+    setSpeaking(m.id);
+    stopSpeak.current = speak(m.text, () => setSpeaking((s) => (s === m.id ? null : s)));
+  };
+
+  const toggleListen = () => {
+    if (listening) { stopListen.current?.(); return; }
+    if (!canListen()) { setNotice("Voice typing isn't available in this browser. Try Chrome or Safari."); return; }
+    if (safe) { setNotice("Voice typing is off in Safe mode, because your browser may send the audio to its own speech service."); return; }
+    setListening(true);
+    const before = input.trim();
+    try {
+      stopListen.current = listen(
+        (heard) => onType(before ? `${before} ${heard}` : heard),
+        (error) => {
+          setListening(false);
+          stopListen.current = null;
+          if (error === "not-allowed") setNotice("Allow the microphone in your browser to use voice typing.");
+          else if (error && error !== "no-speech" && error !== "aborted") setNotice("Voice typing stopped. Please try again.");
+        },
+      );
+    } catch {
+      setListening(false);
+      setNotice("Voice typing couldn't start. Please try again.");
+    }
+  };
+
+  const chooseTone = async (t: Tone) => {
+    setTone(t);
+    if (user) saveTone(user.id, t).catch(() => setNotice("Couldn't save your tone. It still applies here."));
+  };
+
+  const downloadData = async () => {
+    try {
+      const data = await exportMyData();
+      const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `taizu-my-data-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    } catch { setNotice("Couldn't prepare your data. Please try again."); }
+  };
+
+  const startTemp = () => {
+    if (busy) return;
+    setMenuOpen(false);
+    setActiveChat(null);
+    setMessages([]);
+    setTemp((t) => !t);
   };
 
   const openChat = async (id: string) => {
     setMenuOpen(false);
+    setTemp(false);
     if (busy || id === activeChat) return;
     setActiveChat(id);
     try {
@@ -577,6 +685,8 @@ export default function TaizuApp() {
   });
 
   const newChat = () => {
+    if (busy) stopRef.current?.();
+    setTemp(false);
     setMenuOpen(false);
     setActiveChat(null);
     setMessages([]);
@@ -661,6 +771,31 @@ export default function TaizuApp() {
         </div>
       )}
 
+      {settingsOpen && (
+        <div className="signin-wrap" onClick={() => setSettingsOpen(false)}>
+          <div className="signin settings" role="dialog" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
+            <h2 id="settings-title">Settings</h2>
+            <section>
+              <h3>Tone</h3>
+              <p>How TAIZU talks to you.</p>
+              <div className="tone-grid" role="radiogroup" aria-label="Tone">
+                {TONES.map((t) => (
+                  <button key={t} role="radio" aria-checked={tone === t} className={tone === t ? "on" : ""} onClick={() => chooseTone(t)}>
+                    {t[0].toUpperCase() + t.slice(1)}
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section>
+              <h3>Privacy</h3>
+              <p>Your chats are never sold. Turn on Safe mode (shield in the chat bar) to use only models whose providers don&apos;t keep chats or train on them. Use Temporary chat for anything you don&apos;t want saved.</p>
+              <button className="btn" onClick={downloadData}>Download my data</button>
+            </section>
+            <button className="text-btn" onClick={() => setSettingsOpen(false)}>Done</button>
+          </div>
+        </div>
+      )}
+
       {drag && (
         <div className="drag-ghost glass" style={{ transform: `translate(${drag.x + 18}px, ${drag.y + 16}px)` }} aria-hidden="true">
           <IconChat /><span>{drag.title}</span>
@@ -674,6 +809,9 @@ export default function TaizuApp() {
             <b>TAIZU</b>
           </div>
           <button className="btn" onClick={newChat}><IconPlus />New chat</button>
+          <button className={`item temp-btn ${temp ? "on" : ""}`} onClick={startTemp} aria-pressed={temp}>
+            <IconGhost /><span>Temporary chat</span>
+          </button>
           <label className="search">
             <IconSearch />
             <input placeholder="Search chats" aria-label="Search chats" value={find} onChange={(e) => setFind(e.target.value)} />
@@ -767,7 +905,12 @@ export default function TaizuApp() {
                 ) : <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>}
                 <span>{name}</span>
               </button>
-              {accountOpen && <button className="btn signout" onClick={signOut}>Sign out</button>}
+              {accountOpen && (
+                <div className="account-menu">
+                  <button className="btn" onClick={() => { setSettingsOpen(true); setAccountOpen(false); setMenuOpen(false); }}><IconSettings />Settings</button>
+                  <button className="btn signout" onClick={signOut}>Sign out</button>
+                </div>
+              )}
             </div>
           ) : hasBackend ? (
             <button className="btn" onClick={() => setAskSignIn(true)}>Sign in</button>
@@ -786,16 +929,17 @@ export default function TaizuApp() {
 
         <section className="main" aria-label="Chat">
           <button className="ic glass menu" aria-label="Open sidebar" onClick={() => setMenuOpen((o) => !o)}><IconMenu /></button>
-          {user && current && (
+          {user && current && !temp && (
             <button className="btn share-btn" onClick={() => setShareOpen(true)} aria-label="Share this chat">
               <IconShare /><span>{current.share_token ? "Shared" : "Share"}</span>
             </button>
           )}
+          {temp && messages.length > 0 && <div className="temp-pill glass" role="status"><IconGhost />Temporary chat · not saved</div>}
           <div className="thread" ref={thread}>
             {messages.length === 0 ? (
               <div className="hello">
-                <h1>{user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
-                <div>Ask anything, in any language.</div>
+                <h1>{temp ? "Temporary chat" : user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
+                <div>{temp ? "This chat won't be saved or shown in your history. It's gone when you leave." : "Ask anything, in any language."}</div>
               </div>
             ) : (
               messages.map((m) =>
@@ -805,6 +949,19 @@ export default function TaizuApp() {
                   <div key={m.id} className="msg a">
                     {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
                     {m.failed ? <div className="failed">{m.text}</div> : <><Markdown text={m.text} />{m.streaming && <span className="cursor" />}</>}
+                    {!m.streaming && !m.failed && m.text && (
+                      <div className="actions">
+                        <button onClick={() => copyAnswer(m)} aria-label="Copy answer" title="Copy">{copiedId === m.id ? <span className="ok">Copied</span> : <IconCopy />}</button>
+                        {canSpeak() && (
+                          <button onClick={() => toggleSpeak(m)} aria-label={speaking === m.id ? "Stop reading" : "Read aloud"} aria-pressed={speaking === m.id} title={speaking === m.id ? "Stop" : "Read aloud"} className={speaking === m.id ? "on" : ""}>
+                            {speaking === m.id ? <IconStop /> : <IconSpeaker />}
+                          </button>
+                        )}
+                        {m.id === messages[messages.length - 1]?.id && (
+                          <button onClick={regenerate} disabled={busy} aria-label="Regenerate answer" title="Regenerate"><IconRedo /></button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ),
               )
@@ -822,7 +979,7 @@ export default function TaizuApp() {
               id="msg"
               value={input}
               onChange={(e) => onType(e.target.value)}
-              placeholder="Message TAIZU"
+              placeholder={listening ? "Listening…" : temp ? "Message TAIZU (not saved)" : "Message TAIZU"}
               aria-label="Message TAIZU"
               autoComplete="off"
             />
@@ -837,12 +994,12 @@ export default function TaizuApp() {
               <IconShield />
             </button>
             <button type="button" className="ic" aria-label="Web search"><IconGlobe /></button>
-            <button type="button" className="ic" aria-label="Voice input"><IconMic /></button>
+            <button type="button" className={`ic mic ${listening ? "on" : ""}`} aria-label={listening ? "Stop voice typing" : "Voice typing"} aria-pressed={listening} onClick={toggleListen}><IconMic /></button>
             <div className="seg" role="group" aria-label="Mode">
               <button type="button" aria-pressed={!fast} onClick={() => setMode(false)}>Best</button>
               <button type="button" aria-pressed={fast} onClick={() => setMode(true)}>Fast</button>
             </div>
-            <button type="submit" className="ic send" aria-label="Send"><IconSend /></button>
+            <button type="submit" className={`ic send ${busy ? "stop" : ""}`} aria-label={busy ? "Stop" : "Send"}>{busy ? <IconStop /> : <IconSend />}</button>
           </form>
         </section>
       </div>

@@ -46,3 +46,8 @@ export const IconMenu = () => <I d="M4 7h16M4 12h16M4 17h16" />;
 export const IconTrash = () => <I d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6" />;
 export const IconShare = () => <I d="M12 15V3M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" />;
 export const IconShield = () => <I d="M12 3 5 6v5c0 4.5 3 8.3 7 10 4-1.7 7-5.5 7-10V6l-7-3ZM9 12l2 2 4-4" />;
+export const IconStop = () => <I d="M8 8h8v8H8z" />;
+export const IconCopy = () => <I d="M9 9h10v10H9zM5 15V5h10" />;
+export const IconRedo = () => <I d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5" />;
+export const IconSpeaker = () => <I d="M4 10v4h4l5 4V6L8 10H4ZM16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" />;
+export const IconGhost = () => <I d="M6 20V10a6 6 0 0 1 12 0v10l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 20ZM10 11h.01M14 11h.01" />;
