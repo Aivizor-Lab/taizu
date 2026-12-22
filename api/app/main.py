@@ -13,6 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import config, limits
+from app import auth
 from app.auth import current_user
 from app.registry import MODELS
 from app.router.categories import detect_category
@@ -70,7 +71,11 @@ def models() -> dict:
 def status() -> dict:
     """Which models are ready. Shows only whether a key is set and the last error code, never keys or chat text."""
     now = time.monotonic()
-    return {"models": [{
+    url = config.SUPABASE_URL
+    return {"sign_in": {
+        "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
+        "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
+    }, "models": [{
         "id": m.id, "label": m.label, "provider": m.provider, "safe": m.privacy == "safe",
         "key_set": has_key(m.provider),
         "paused_seconds": max(0, round(smart._cooldown.get(m.id, 0) - now)),

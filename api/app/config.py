@@ -9,8 +9,19 @@ def _list(name: str, default: str = "") -> list[str]:
 ALLOWED_ORIGINS = _list("ALLOWED_ORIGINS", "http://localhost:3000")
 APP_ENV = os.getenv("APP_ENV", "development")
 
-SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
+def _supabase_url(raw: str) -> str:
+    """Accepts the URL with or without https:// and with extra paths or spaces pasted by mistake."""
+    u = raw.strip().strip('"').strip("'").rstrip("/")
+    if u and not u.startswith(("http://", "https://")):
+        u = "https://" + u
+    for tail in ("/rest/v1", "/auth/v1"):
+        if u.endswith(tail):
+            u = u[: -len(tail)]
+    return u
+
+
+SUPABASE_URL = _supabase_url(os.getenv("SUPABASE_URL", ""))
+SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip().strip('"').strip("'")
 
 # Soft limits per user per day (they only protect the free quota; raise them any time).
 DAILY_LIMIT = int(os.getenv("DAILY_LIMIT", "150"))
