@@ -166,6 +166,16 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> 
                 "try{localStorage.x=1;document.title='storage-ok'}catch(e){document.title='storage-blocked'}</script></body></html>\n```\n\nTap the button to count.")
     elif any("searched the web" in m["content"] for m in messages if m["role"] == "system"):
         text = "Here is what I found today [1], and more here [2]."
+    elif "stress" in last:
+        text = ("# Top 5 AI-focused Companies & Start-ups in Pakistan (2024-2025)\n\n"
+                "| # | Company | Year founded | Core AI focus | Notable products / services | Website |\n|---|---|---|---|---|---|\n"
+                "| 1 | **Afiniti** (HQ US, founded by Pakistani entrepreneur Zia Chishti) | 2005 | AI-driven behavioral pairing for contact-center agents | *Afiniti Engine* matches callers with agents in real-time, boosting sales by 10-30% | https://www.afiniti.com/en/solutions/behavioral-pairing-technology |\n"
+                "| 2 | NeuralSpace | 2019 | Natural-language processing for low-resource languages | NeuralSpace API, tokenizers | neuralspace.ai |\n\n"
+                "A very long link: https://example.com/this/is/a/very/long/path/that/keeps/going/and/going/without/any/spaces/at/all/index.html\n\n"
+                "Supercalifragilisticexpialidocious-pneumonoultramicroscopicsilicovolcanoconiosis-word.\n\n"
+                "1. First level\n   - nested bullet with `inline code`\n   - another one\n2. Second level\n\n"
+                "> A quote that is long enough to wrap onto more than one line on a phone screen for testing.\n\n"
+                "```python\nresult = some_function_with_a_long_name(argument_one=1, argument_two='two', argument_three=[1, 2, 3, 4, 5, 6, 7, 8])\n```\n\nDone.")
     elif "markdown" in last:
         text = ("Sure! Here is an overview of **TAIZU**.\n\n---\n\n## What is TAIZU?\n\n| Aspect | Details |\n|---|---|\n"
                 "| **Creator** | AIVIZOR |\n| **Founder** | Muhammad Ali Raza |\n\n- Smart Router\n- Safe mode\n\n"
