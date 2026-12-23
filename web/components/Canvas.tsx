@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import Markdown, { PREVIEW_EVENT } from "./Markdown";
-import { fileName, markdownToDocx, titleOf } from "@/lib/docx";
+import { fileName, titleOf } from "@/lib/doc-names";
 
 export const CANVAS_EVENT = "taizu-canvas";
 export const CANVAS_SAVE_EVENT = "taizu-canvas-save";
+export const CANVAS_SAVED_EVENT = "taizu-canvas-saved";
 
 // A document view beside the chat: read it like a page, edit it, download Word or PDF.
 export default function Canvas() {
@@ -17,11 +18,14 @@ export default function Canvas() {
   useEffect(() => {
     const open = (e: Event) => { setDoc((e as CustomEvent<{ id: string; text: string }>).detail); setEditing(false); };
     const close = () => setDoc(null);
+    let timer = 0;
+    const saved = () => { setNote("Saved"); clearTimeout(timer); timer = window.setTimeout(() => setNote(""), 1600); };
+    window.addEventListener(CANVAS_SAVED_EVENT, saved);
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") setDoc(null); };
     window.addEventListener(CANVAS_EVENT, open);
     window.addEventListener(PREVIEW_EVENT, close);
     window.addEventListener("keydown", key);
-    return () => { window.removeEventListener(CANVAS_EVENT, open); window.removeEventListener(PREVIEW_EVENT, close); window.removeEventListener("keydown", key); };
+    return () => { clearTimeout(timer); window.removeEventListener(CANVAS_SAVED_EVENT, saved); window.removeEventListener(CANVAS_EVENT, open); window.removeEventListener(PREVIEW_EVENT, close); window.removeEventListener("keydown", key); };
   }, []);
 
   useEffect(() => {
@@ -41,6 +45,7 @@ export default function Canvas() {
 
   const word = async () => {
     try {
+      const { markdownToDocx } = await import("@/lib/docx"); // big library: loaded only when needed
       const blob = await markdownToDocx(doc.text);
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
@@ -91,7 +96,7 @@ export default function Canvas() {
       {editing ? (
         <textarea className="canvas-edit" value={doc.text} onChange={(e) => change(e.target.value)} aria-label="Edit document" spellCheck />
       ) : (
-        <div className="canvas-scroll">
+        <div className="canvas-scroll" tabIndex={0} role="region" aria-label="Document">
           <div className="paper" ref={page}><Markdown text={doc.text} /></div>
         </div>
       )}

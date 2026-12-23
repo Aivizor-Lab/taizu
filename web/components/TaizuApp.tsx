@@ -8,7 +8,7 @@ import Markdown from "./Markdown";
 import { lockVault } from "@/lib/vault";
 import { alreadyKnown, factFromUser, splitMemory } from "@/lib/memory";
 import Preview from "./Preview";
-import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT } from "./Canvas";
+import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT, CANVAS_SAVED_EVENT } from "./Canvas";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
 import { makeImage, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
 
@@ -26,7 +26,7 @@ import { API_URL, streamChat, warmUp } from "@/lib/api";
 import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
-  listFolders, createFolder, loadSharedChat, CONTINUE_KEY, shareLinkKey, encryptOldData,
+  updateMessage, listFolders, createFolder, loadSharedChat, CONTINUE_KEY, shareLinkKey, encryptOldData,
   saveTone, loadProfileSettings, saveMemoryEnabled, listMemories, addMemory, deleteMemory, clearMemories, type Memory, deleteLastAnswer, exportMyData, deleteMyAccount, TONES, type Tone, deleteFolder, moveConversation, setSharing,
   type Conversation, type Folder,
 } from "@/lib/supabase";
@@ -113,6 +113,9 @@ export default function TaizuApp() {
   const [activeChat, setActiveChat] = useState<string | null>(null);
   const [find, setFind] = useState("");
   const [accountOpen, setAccountOpen] = useState(false);
+  const [modeOpen, setModeOpen] = useState(false);
+  // Where each answer on screen is saved, so Canvas edits can be saved too.
+  const savedAs = useRef(new Map<string, { chat: string; row: string; sources?: Source[] }>());
   const [notice, setNotice] = useState("");
   const [pawsOn, setPawsOn] = useState(false);
   const [clipH, setClipH] = useState<number | null>(null);
@@ -243,9 +246,12 @@ export default function TaizuApp() {
       const rows = await loadSharedChat(token);
       if (!rows.length) { setNotice("That shared chat isn't available any more."); return; }
       const c = await createConversation(rows[0].title);
-      for (const r of rows) await saveMessage(c.id, { role: r.role, content: r.content, model: r.model ?? undefined });
+      const ids: string[] = [];
+      for (const r of rows) ids.push(await saveMessage(c.id, { role: r.role, content: r.content, model: r.model ?? undefined }));
+      const copied = rows.map((r, i) => fromStored(ids[i], r.role, r.content, r.model));
+      for (const m of copied) savedAs.current.set(m.id, { chat: c.id, row: m.id, sources: m.sources });
       setActiveChat(c.id);
-      setMessages(rows.map((r, i) => fromStored(`s${i}`, r.role, r.content, r.model)));
+      setMessages(copied);
       setNotice("This chat is now in your account. Continue below.");
       const [list, f] = await Promise.all([listConversations(), listFolders()]);
       setChats(list);
@@ -339,7 +345,7 @@ export default function TaizuApp() {
   // Close the phone sidebar and menus with Escape.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setMenuOpen(false); setAccountOpen(false); setAskSignIn(false); setMoveFor(null); setShareOpen(false); setAddingFolder(false); setSettingsOpen(false); }
+      if (e.key === "Escape") { setMenuOpen(false); setAccountOpen(false); setModeOpen(false); setAskSignIn(false); setMoveFor(null); setShareOpen(false); setAddingFolder(false); setSettingsOpen(false); }
     };
     addEventListener("keydown", onKey);
     return () => removeEventListener("keydown", onKey);
@@ -540,12 +546,12 @@ export default function TaizuApp() {
       }
     }
 
-    const finish = (reply: string, usedModel: string, failed = false, sources?: Source[]) => {
+    const finish = (reply: string, usedModel: string, failed = false, sources?: Source[], shownAs?: string) => {
       stopRef.current = null;
       setMood(failed ? "failed" : "done");
       if (!failed && saving && chatId && reply) {
         saveMessage(chatId, { role: "assistant", content: withSources(reply, sources), model: usedModel, category: cat, mode })
-          .then(refreshChats)
+          .then((row) => { if (shownAs) savedAs.current.set(shownAs, { chat: chatId, row, sources }); return refreshChats(); })
           .catch(() => setNotice("TAIZU's reply couldn't be saved."));
       }
       setBusy(false);
@@ -610,7 +616,7 @@ export default function TaizuApp() {
           .then((m) => { setMemories((list) => [m, ...list]); patch({ memoryNote: m.content }); })
           .catch(() => setNotice("TAIZU couldn't save this to memory. Please try again."));
       }
-      finish(reply, used, !reply, found);
+      finish(reply, used, !reply, found, id);
       if (reply.length > 400 && wantsDocument(text)) openCanvas({ id, from: "taizu", text: reply });
       return;
     }
@@ -695,9 +701,19 @@ export default function TaizuApp() {
   };
 
   useEffect(() => {
+    const timers = new Map<string, number>();
     const save = (e: Event) => {
       const { id, text } = (e as CustomEvent<{ id: string; text: string }>).detail;
       setMessages((list) => list.map((x) => (x.id === id ? { ...x, text } : x)));
+      // Save to the account shortly after typing stops. Temporary chats have no saved row, so nothing is saved.
+      clearTimeout(timers.get(id));
+      timers.set(id, window.setTimeout(() => {
+        const at = savedAs.current.get(id);
+        if (!at) return;
+        updateMessage(at.chat, at.row, withSources(text, at.sources))
+          .then(() => window.dispatchEvent(new Event(CANVAS_SAVED_EVENT)))
+          .catch(() => setNotice("Your edit couldn't be saved. Download it as Word or PDF to keep it."));
+      }, 900));
     };
     window.addEventListener(CANVAS_SAVE_EVENT, save);
     return () => window.removeEventListener(CANVAS_SAVE_EVENT, save);
@@ -780,7 +796,9 @@ export default function TaizuApp() {
     setActiveChat(id);
     try {
       const rows = await loadMessages(id);
-      setMessages(rows.map((r) => fromStored(r.id, r.role, r.content, r.model)));
+      const loaded = rows.map((r) => fromStored(r.id, r.role, r.content, r.model));
+      for (const m of loaded) savedAs.current.set(m.id, { chat: id, row: m.id, sources: m.sources });
+      setMessages(loaded);
     } catch {
       setNotice("Couldn't open this chat.");
     }
@@ -972,6 +990,13 @@ export default function TaizuApp() {
     setTimeout(() => setMood("idle"), 1600);
   };
 
+  const mode3 = safe ? "safe" : fast ? "fast" : "best";
+  const chooseMode = (m: "best" | "fast" | "safe") => {
+    setModeOpen(false);
+    if ((m === "safe") !== safe) toggleSafe();
+    if (m !== "safe") setMode(m === "fast");
+  };
+
   const setMode = (isFast: boolean) => {
     setFast(isFast);
     showModel("chat", isFast);
@@ -1079,6 +1104,7 @@ export default function TaizuApp() {
                 <h3>Memory</h3>
                 <button
                   role="switch"
+                  aria-label="Memory"
                   aria-checked={memoryOn}
                   className={`switch ${memoryOn ? "on" : ""}`}
                   onClick={() => {
@@ -1254,7 +1280,7 @@ export default function TaizuApp() {
 
           {user ? (
             <div className="account">
-              <button className="item account-btn" onClick={() => setAccountOpen((o) => !o)} aria-expanded={accountOpen}>
+              <button className="item account-btn" onClick={() => { setAccountOpen((o) => !o); setModeOpen(false); }} aria-expanded={accountOpen}>
                 {avatar ? (
                   // eslint-disable-next-line @next/next/no-img-element -- small Google profile photo
                   <img src={avatar} alt="" className="avatar" referrerPolicy="no-referrer" />
@@ -1272,7 +1298,14 @@ export default function TaizuApp() {
             <button className="btn" onClick={() => setAskSignIn(true)}>Sign in</button>
           ) : null}
 
-          <button className={`btn model-btn ${safe ? "safe" : ""}`} aria-label="Active model">
+          {modeOpen && (
+            <div className="mode-menu" role="radiogroup" aria-label="Mode">
+              {([["best", "Best", "The strongest model for each question"], ["fast", "Fast", "Quicker, lighter models"], ["safe", "Safe mode", "Only providers that don't train on chats"]] as const).map(([v, t, d]) => (
+                <button key={v} role="radio" aria-checked={mode3 === v} className={mode3 === v ? "on" : ""} onClick={() => chooseMode(v)}><b>{t}</b><small>{d}</small></button>
+              ))}
+            </div>
+          )}
+          <button className={`btn model-btn ${safe ? "safe" : ""}`} aria-expanded={modeOpen} title="Choose a mode" onClick={() => { setModeOpen((o) => !o); setAccountOpen(false); }}>
             {safe ? <IconShield /> : <span className="dot" />}
             <span>
               <small>{safe ? "Safe mode" : fast ? "Fast" : "Best"}</small>
@@ -1478,7 +1511,7 @@ export default function TaizuApp() {
           </g>
         </svg>
       </button>
-      <div className="tag" hidden={!started}>{API_URL && user ? (safe ? "Safe mode · not used for AI training" : "TAIZU can make mistakes. Check important info.") : "Preview · replies are samples"}</div>
+      <div className="tag" hidden={!started || menuOpen}>{API_URL && user ? (safe ? "Safe mode · not used for AI training" : "TAIZU can make mistakes. Check important info.") : "Preview · replies are samples"}</div>
     </>
   );
 }
