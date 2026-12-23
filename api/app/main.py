@@ -84,7 +84,7 @@ def status() -> dict:
     """Which models are ready. Shows only whether a key is set and the last error code, never keys or chat text."""
     now = time.monotonic()
     url = config.SUPABASE_URL
-    return {"web_search": search.available(), "sign_in": {
+    return {"web_search": search.available(), "web_search_problem": search.last_problem["search"], "sign_in": {
         "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
         "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
     }, "models": [{
@@ -130,7 +130,7 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> 
     if isinstance(last, list):
         n = sum(1 for p in last if p["type"] == "image_url")
         text = f"I can see {n} image(s). This is a test answer from {model}."
-    elif any("Web search results" in m["content"] for m in messages if m["role"] == "system"):
+    elif any("searched the web" in m["content"] for m in messages if m["role"] == "system"):
         text = "Here is what I found today [1], and more here [2]."
     elif "markdown" in last:
         text = ("Sure! Here is an overview of **TAIZU**.\n\n---\n\n## What is TAIZU?\n\n| Aspect | Details |\n|---|---|\n"
@@ -170,7 +170,7 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
             yield f"data: {json.dumps({'type': 'searching'})}\n\n"
             results = await (_fake_search(last_text) if config.FAKE_PROVIDERS else search.search(last_text))
             yield f"data: {json.dumps({'type': 'sources', 'sources': [{'title': r['title'], 'url': r['url']} for r in results]})}\n\n"
-            extra = search.context(results) if results else "\nWeb search found nothing useful; say so if the answer needs current information."
+            extra = search.context(results) if results else search.NO_RESULTS
         async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, extra_system=extra, **kwargs):
             yield f"data: {json.dumps(ev)}\n\n"
 

@@ -5,7 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
-import { splitSources, withSources, linkCitations, domain, type Source } from "@/lib/sources";
+import { splitSources, withSources, linkCitations, domain, needsFreshFacts, type Source } from "@/lib/sources";
 import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
@@ -21,7 +21,7 @@ import {
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean };
 type Spot = "button" | "seat" | "corner";
 
 // A saved message: user messages may carry files.
@@ -459,7 +459,8 @@ export default function TaizuApp() {
           ? modelContent(x.text, (x.files ?? []).map((f) => (i === usable.length - 1 ? f : { ...f, dataUrl: undefined })))
           : x.text,
       }));
-      const useWeb = web && !safe;
+      // Search when the user turned it on, or by itself for news, prices, scores and the like.
+      const useWeb = !safe && (web || needsFreshFacts(text));
       setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe, searching: useWeb }]);
       let reply = "";
       let used = "";
@@ -470,7 +471,8 @@ export default function TaizuApp() {
       try {
         await streamChat({ messages: history, mode, safe, tone, web: useWeb }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
-          if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false }); }
+          if (ev.type === "searching") patch({ searching: true });
+          else if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false, noResults: !ev.sources.length }); }
           else if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
           else if (ev.type === "model" || ev.type === "switch") {
             used = ev.model;
@@ -1008,7 +1010,8 @@ export default function TaizuApp() {
                   <div key={m.id} className="msg a">
                     {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
                     {m.searching && !m.text && <div className="searching"><IconGlobe />Searching the web…</div>}
-                    {m.failed ? <div className="failed">{m.text}</div> : <><Markdown text={linkCitations(m.text, m.sources)} />{m.streaming && !m.searching && <span className="cursor" />}</>}
+                    {m.failed ? <div className="failed">{m.text}</div> : <SmoothAnswer key={m.id} text={linkCitations(m.text, m.sources)} live={!!m.streaming} />}
+                    {m.noResults && !m.streaming && <div className="no-results"><IconGlobe />Web search found no results this time.</div>}
                     {!!m.sources?.length && !m.streaming && (
                       <div className="sources" aria-label="Sources">
                         {m.sources.map((src, i) => (
@@ -1155,5 +1158,39 @@ function FileChips({ files, onRemove }: { files: Attachment[]; onRemove?: (id: s
         </span>
       ))}
     </div>
+  );
+}
+
+// Shows an answer that is still arriving at an even pace, instead of in uneven bursts.
+function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
+  const [shown, setShown] = useState(() => (live ? 0 : text.length));
+  const target = useRef(text.length);
+  useEffect(() => { target.current = text.length; }, [text]);
+  const behind = shown < text.length;
+  useEffect(() => {
+    if (!behind) return;
+    let raf = 0;
+    let last = performance.now();
+    const step = (now: number) => {
+      const dt = Math.min(64, now - last);
+      last = now;
+      setShown((n) => {
+        const left = target.current - n;
+        if (left <= 0) return n;
+        // About 90 characters a second, faster when far behind so it never lags much.
+        const speed = 0.09 + left / 900;
+        return Math.min(target.current, n + Math.max(1, Math.round(speed * dt)));
+      });
+      raf = requestAnimationFrame(step);
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [behind]);
+  const typing = live || behind;
+  return (
+    <>
+      <Markdown text={behind ? text.slice(0, shown) : text} />
+      {typing && <span className="cursor" />}
+    </>
   );
 }

@@ -31,3 +31,9 @@ export function linkCitations(text: string, sources?: Source[]): string {
 export function domain(url: string): string {
   try { return new URL(url).hostname.replace(/^www\./, ""); } catch { return url; }
 }
+
+// Questions that clearly need fresh facts: TAIZU searches the web for these by itself.
+const FRESH = /\b(news|headlines?|today'?s?|tonight|yesterday|this week|latest|current(ly)?|right now|live|price of|prices?|rate|exchange rate|weather|forecast|score|match|result|election|stock|crypto|bitcoin|trending|aaj|abhi|kal ka|khabar|khabrain|taza|halaat|mausam|qeemat|rate kya)\b|\b20(2[6-9]|3\d)\b/i;
+export function needsFreshFacts(text: string): boolean {
+  return FRESH.test(text);
+}
