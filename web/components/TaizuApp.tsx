@@ -10,7 +10,7 @@ import { splitSources, withSources, linkCitations, domain, needsFreshFacts, type
 import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
-  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings,
+  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings, IconSidebar,
   IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash, IconFolder, IconShare,
 } from "./icons";
 import { API_URL, streamChat, warmUp } from "@/lib/api";
@@ -41,6 +41,8 @@ const CHAT_SCALE = 0.56;
 const START_FLAG = "taizu-start";
 const ZU_HIDDEN_KEY = "taizu-zu-hidden";
 const SAFE_KEY = "taizu-safe-mode";
+const SIDE_KEY = "taizu-sidebar-width";
+const SIDE_MIN = 220, SIDE_MAX = 420, SIDE_DEFAULT = 272;
 const SAFE_PREVIEW_MODEL = "GLM-5.3";
 const SAFE_EVENT = "taizu-safe-change";
 const WAKING = "Waking up TAIZU. The first answer can take up to a minute.";
@@ -72,6 +74,12 @@ export default function TaizuApp() {
   const [files, setFiles] = useState<Attachment[]>([]);
   const [web, setWeb] = useState(false);
   const [section, setSection] = useState<"chat" | "code">("chat");
+  // Desktop sidebar: width can be dragged (remembered on this device) and the sidebar can be hidden.
+  const [sideW, setSideW] = useState(() => {
+    try { const v = Number(localStorage.getItem(SIDE_KEY)); return v >= SIDE_MIN && v <= SIDE_MAX ? v : SIDE_DEFAULT; } catch { return SIDE_DEFAULT; }
+  });
+  const [sideHidden, setSideHidden] = useState(false);
+  const resizing = useRef(false);
   const [reading, setReading] = useState(false);
   const [dropping, setDropping] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -737,6 +745,41 @@ export default function TaizuApp() {
     };
   });
 
+  const startResize = (e: React.PointerEvent) => {
+    e.preventDefault();
+    resizing.current = true;
+    const x0 = e.clientX, w0 = sideW;
+    const move = (ev: PointerEvent) => {
+      const w = Math.max(SIDE_MIN, Math.min(SIDE_MAX, w0 + ev.clientX - x0));
+      setSideW(w);
+      window.dispatchEvent(new Event("resize"));
+    };
+    const up = () => {
+      resizing.current = false;
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      setSideW((w) => { try { localStorage.setItem(SIDE_KEY, String(w)); } catch {} return w; });
+      document.body.classList.remove("resizing");
+    };
+    document.body.classList.add("resizing");
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+  };
+
+  const resizeByKey = (e: React.KeyboardEvent) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const w = Math.max(SIDE_MIN, Math.min(SIDE_MAX, sideW + (e.key === "ArrowRight" ? 16 : -16)));
+    setSideW(w);
+    try { localStorage.setItem(SIDE_KEY, String(w)); } catch {}
+    window.dispatchEvent(new Event("resize"));
+  };
+
+  const toggleSide = (hide: boolean) => {
+    setSideHidden(hide);
+    requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
+  };
+
   const newChat = () => {
     if (busy) stopRef.current?.();
     setTemp(false);
@@ -857,12 +900,27 @@ export default function TaizuApp() {
         </div>
       )}
 
-      <div className={`app ${started ? "show" : ""}`}>
+      <div className={`app ${started ? "show" : ""} ${sideHidden ? "side-hidden" : ""}`} style={{ "--side-w": `${sideW}px` } as React.CSSProperties}>
         <aside className={`sidebar glass ${menuOpen ? "open" : ""}`} aria-label="Sidebar">
           <div className="top">
             <Logo ref={logoSlot} weight={9} className={`logo-slot ${logoDocked ? "on" : ""}`} aria-hidden="true" />
             <b>TAIZU</b>
+            <button className="mini side-close" onClick={() => toggleSide(true)} aria-label="Hide sidebar" title="Hide sidebar"><IconSidebar /></button>
           </div>
+          <div
+            className="side-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize sidebar"
+            aria-valuemin={SIDE_MIN}
+            aria-valuemax={SIDE_MAX}
+            aria-valuenow={sideW}
+            tabIndex={0}
+            onPointerDown={startResize}
+            onKeyDown={resizeByKey}
+            onDoubleClick={() => { setSideW(SIDE_DEFAULT); try { localStorage.setItem(SIDE_KEY, String(SIDE_DEFAULT)); } catch {} window.dispatchEvent(new Event("resize")); }}
+            title="Drag to resize · double-click to reset"
+          />
           <button className="btn" onClick={newChat}><IconPlus />New chat</button>
           <button className={`item temp-btn ${temp ? "on" : ""}`} onClick={startTemp} aria-pressed={temp}>
             <IconGhost /><span>Temporary chat</span>
@@ -991,6 +1049,7 @@ export default function TaizuApp() {
         >
           {dropping && <div className="drop-hint" aria-hidden="true">Drop files to attach</div>}
           <button className="ic glass menu" aria-label="Open sidebar" onClick={() => setMenuOpen((o) => !o)}><IconMenu /></button>
+          {sideHidden && <button className="ic glass side-open" aria-label="Show sidebar" title="Show sidebar" onClick={() => toggleSide(false)}><IconSidebar /></button>}
           {user && current && !temp && (
             <button className="btn share-btn" onClick={() => setShareOpen(true)} aria-label="Share this chat">
               <IconShare /><span>{current.share_token ? "Shared" : "Share"}</span>
@@ -1066,7 +1125,7 @@ export default function TaizuApp() {
                 const pics = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
                 if (pics.length) { e.preventDefault(); addFiles(pics); }
               }}
-              placeholder={listening ? "Listening…" : temp ? "Message TAIZU (not saved)" : "Message TAIZU"}
+              placeholder={listening ? "Listening…" : temp ? "Not saved…" : "Ask TAIZU"}
               aria-label="Message TAIZU"
               autoComplete="off"
             />
