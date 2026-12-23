@@ -67,3 +67,10 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 - Pages: `/about`, `/privacy`, `/terms`. When providers or stored data change, update `web/app/privacy/page.tsx` too.
 - Vercel settings (optional): `NEXT_PUBLIC_SITE_URL` (after buying a domain) and `NEXT_PUBLIC_CONTACT_EMAIL` (shown on Privacy and Terms). With a new domain, also add it to `ALLOWED_ORIGINS` in Render and to the redirect URLs in Supabase.
 - Account deletion and the profile lock-down need `supabase/migrations/0004_account_privacy.sql`.
+
+## Encryption of saved chats
+
+- The browser encrypts messages, titles, folder names and memories (AES-256-GCM, `web/lib/vault.ts`) before saving. Each user's key is derived by the backend from `ENCRYPTION_KEY` (`api/app/keys.py`, `GET /key`); each chat has its own key derived from that. Share links carry the one chat's key after `#`.
+- **Never change or lose `ENCRYPTION_KEY`.** Saved chats can't be opened without it. Keep a copy in a password manager. Never put it in Supabase, Vercel, GitHub or a chat.
+- Text saved before encryption is encrypted the next time its owner signs in.
+- Needs `supabase/migrations/0005_encrypted_text.sql`. `/status` shows `"encryption": "on"` when the key is set.

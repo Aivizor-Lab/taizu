@@ -46,10 +46,12 @@ export default function Privacy() {
       <p>These companies may process data outside your country.</p>
 
       <h2>Who at TAIZU can see your chats</h2>
-      <p>Other users can&apos;t. The database only gives each person their own chats. Data is encrypted while it travels and on our database host&apos;s disks. We have no tool for reading chats, and our server doesn&apos;t write them to its logs. To be honest with you: the person who runs the database could technically open it. We only do that if it is needed to fix a serious problem or if the law requires it.</p>
+      <p>Other users can&apos;t. The database only gives each person their own chats.</p>
+      <p>Your messages, answers, chat titles, folder names and memories are encrypted in your browser before they are saved. The keys are kept by a different service from the database, so the database alone can&apos;t be read. Your name, email address, dates, and which model answered are not encrypted this way.</p>
+      <p>To be honest with you: this is not end-to-end encryption. The AI provider has to read your message to answer it, and it passes through our server, which doesn&apos;t write it to its logs. The person who runs TAIZU controls both the database and the keys, so could technically decrypt saved chats. We have no tool for that, and would only do it to fix a serious problem or if the law requires it.</p>
 
       <h2>Shared links</h2>
-      <p>If you create a share link, anyone who has it can read that chat, including messages you add later, until you press Stop sharing. If someone continued your chat, their copy stays in their account.</p>
+      <p>If you create a share link, anyone who has it can read that chat, including messages you add later, until you press Stop sharing. The link itself contains the key to that one chat, so share it with care. If someone continued your chat, their copy stays in their account.</p>
 
       <h2>How long we keep things, and your choices</h2>
       <ul>

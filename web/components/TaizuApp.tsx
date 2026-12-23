@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
+import { lockVault } from "@/lib/vault";
 import { alreadyKnown, factFromUser, splitMemory } from "@/lib/memory";
 import Preview from "./Preview";
 import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT } from "./Canvas";
@@ -25,7 +26,7 @@ import { API_URL, streamChat, warmUp } from "@/lib/api";
 import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category } from "@/lib/preview";
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
-  listFolders, createFolder, loadSharedChat, CONTINUE_KEY,
+  listFolders, createFolder, loadSharedChat, CONTINUE_KEY, shareLinkKey, encryptOldData,
   saveTone, loadProfileSettings, saveMemoryEnabled, listMemories, addMemory, deleteMemory, clearMemories, type Memory, deleteLastAnswer, exportMyData, deleteMyAccount, TONES, type Tone, deleteFolder, moveConversation, setSharing,
   type Conversation, type Folder,
 } from "@/lib/supabase";
@@ -300,6 +301,7 @@ export default function TaizuApp() {
         warmUp();
         loadProfileSettings(u.id).then((p) => { setTone(p.tone); setMemoryOn(p.memoryOn); }).catch(() => {});
         listMemories().then(setMemories).catch(() => {});
+        encryptOldData().catch(() => {}); // picks up where it stopped at the next visit
         let flagged = false;
         try { flagged = sessionStorage.getItem(START_FLAG) === "1"; sessionStorage.removeItem(START_FLAG); } catch {}
         if (token) {
@@ -424,6 +426,7 @@ export default function TaizuApp() {
   };
 
   const signOut = async () => {
+    lockVault();
     await supabase()?.auth.signOut();
     setAccountOpen(false);
     setChats([]);
@@ -834,7 +837,19 @@ export default function TaizuApp() {
   };
 
   const current = chats.find((c) => c.id === activeChat) ?? null;
-  const shareUrl = current?.share_token && typeof window !== "undefined" ? `${window.location.origin}/share/${current.share_token}` : "";
+  // The link carries this chat's key after #, so it is shown only once the key is ready.
+  const [linkKey, setLinkKey] = useState<{ id: string; key: string | null } | null>(null);
+  const shareId = shareOpen ? current?.id : undefined;
+  useEffect(() => {
+    if (!shareId) return;
+    let live = true;
+    shareLinkKey(shareId)
+      .then((key) => { if (live) setLinkKey({ id: shareId, key }); })
+      .catch(() => { if (live) { setShareOpen(false); setNotice("Couldn't prepare the share link. Please try again."); } });
+    return () => { live = false; };
+  }, [shareId]);
+  const shareUrl = current?.share_token && linkKey?.id === current.id
+    ? `${window.location.origin}/share/${current.share_token}${linkKey.key ? `#${linkKey.key}` : ""}` : "";
 
   const toggleShare = async (on: boolean) => {
     if (!current) return;
@@ -1025,8 +1040,8 @@ export default function TaizuApp() {
               <>
                 <p>Anyone with this link can read this chat. They can&apos;t reply or see your other chats.</p>
                 <div className="link-row">
-                  <input readOnly value={shareUrl} aria-label="Share link" onFocus={(e) => e.target.select()} />
-                  <button className="btn" onClick={copyLink}>{copied ? "Copied" : "Copy"}</button>
+                  <input readOnly value={shareUrl || "Preparing link…"} aria-label="Share link" onFocus={(e) => e.target.select()} />
+                  <button className="btn" onClick={copyLink} disabled={!shareUrl}>{copied ? "Copied" : "Copy"}</button>
                 </div>
                 <button className="text-btn danger" disabled={shareBusy} onClick={() => toggleShare(false)}>Stop sharing</button>
               </>
