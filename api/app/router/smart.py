@@ -40,9 +40,9 @@ def _ready(m: Model, check_keys: bool) -> bool:
 
 async def route(messages: list[dict], category: str, mode: str, safe: bool, tone: str | None = None,
                 stream_fn: StreamFn = provider_stream, models: list[Model] | None = None,
-                country: str | None = None) -> AsyncIterator[dict]:
+                country: str | None = None, extra_system: str = "") -> AsyncIterator[dict]:
     """Yields events: {'type':'model'}, {'type':'delta'}, {'type':'switch'}, {'type':'done'} or {'type':'error'}."""
-    system = SYSTEM + (f" Tone: {tone}." if tone else "")
+    system = SYSTEM + (f" Tone: {tone}." if tone else "") + extra_system
     convo = [{"role": "system", "content": system}, *messages]
     answer = ""
     used: Model | None = None

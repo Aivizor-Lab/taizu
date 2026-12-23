@@ -57,3 +57,22 @@ def test_safe_mode_vision_uses_only_safe_models():
     from app.registry import candidates
     assert all(m.privacy == "safe" for m in candidates("vision", "best", True))
     assert candidates("vision", "best", True)
+
+
+def test_web_search_sends_sources_then_answer():
+    import os, json as _j
+    os.environ["TAIZU_FAKE_PROVIDERS"] = "1"
+    from importlib import reload
+    from app import config, main
+    reload(config); reload(main)
+    from fastapi.testclient import TestClient
+    c = TestClient(main.app)
+    r = c.post("/chat", json={"messages": [{"role": "user", "content": "news today"}], "web": True}, headers={"Authorization": "Bearer test"})
+    ev = [_j.loads(l[5:]) for l in r.text.split("\n\n") if l.startswith("data:")]
+    types = [e["type"] for e in ev]
+    assert types.index("sources") < types.index("delta")
+    assert len(next(e for e in ev if e["type"] == "sources")["sources"]) == 2
+    assert "[1]" in "".join(e.get("text", "") for e in ev)
+    r2 = c.post("/chat", json={"messages": [{"role": "user", "content": "x"}], "web": True, "safe": True}, headers={"Authorization": "Bearer test"})
+    assert r2.status_code == 400
+    os.environ.pop("TAIZU_FAKE_PROVIDERS"); reload(config); reload(main)

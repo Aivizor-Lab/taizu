@@ -5,6 +5,8 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? ""
 
 export type ChatEvent =
   | { type: "category"; category: string }
+  | { type: "searching" }
+  | { type: "sources"; sources: { title: string; url: string }[] }
   | { type: "model" | "switch"; model: string; id: string; safe: boolean }
   | { type: "delta"; text: string }
   | { type: "done"; model: string }
@@ -37,7 +39,7 @@ async function waitForServer(onWaiting: () => void, signal?: AbortSignal): Promi
 }
 
 export async function streamChat(
-  body: { messages: { role: "user" | "assistant"; content: string | { type: "text"; text: string }[] | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }[]; mode: "best" | "fast"; safe: boolean; tone?: string },
+  body: { messages: { role: "user" | "assistant"; content: string | { type: "text"; text: string }[] | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }[]; mode: "best" | "fast"; safe: boolean; tone?: string; web?: boolean },
   onEvent: (e: ChatEvent) => void,
   onWaking: () => void = () => {},
   signal?: AbortSignal,

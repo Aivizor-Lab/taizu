@@ -5,6 +5,7 @@ import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
+import { splitSources, withSources, linkCitations, domain, type Source } from "@/lib/sources";
 import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
@@ -20,12 +21,15 @@ import {
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[] };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean };
 type Spot = "button" | "seat" | "corner";
 
 // A saved message: user messages may carry files.
 function fromStored(id: string, role: string, content: string, model?: string | null): Msg {
-  if (role !== "user") return { id, from: "taizu", text: content, model: model ?? undefined };
+  if (role !== "user") {
+    const { text, sources } = splitSources(content);
+    return { id, from: "taizu", text, model: model ?? undefined, sources };
+  }
   const { text, files } = parseStored(content);
   return { id, from: "user", text, files };
 }
@@ -65,6 +69,7 @@ export default function TaizuApp() {
   const [askSignIn, setAskSignIn] = useState(false);
   const [tone, setTone] = useState<Tone>("friendly");
   const [files, setFiles] = useState<Attachment[]>([]);
+  const [web, setWeb] = useState(false);
   const [reading, setReading] = useState(false);
   const [dropping, setDropping] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -346,6 +351,7 @@ export default function TaizuApp() {
 
   const toggleSafe = () => {
     const on = !safe;
+    if (on) setWeb(false);
     try { localStorage.setItem(SAFE_KEY, on ? "1" : "0"); } catch {}
     window.dispatchEvent(new Event(SAFE_EVENT));
     setNotice(on
@@ -430,11 +436,11 @@ export default function TaizuApp() {
       }
     }
 
-    const finish = (reply: string, usedModel: string, failed = false) => {
+    const finish = (reply: string, usedModel: string, failed = false, sources?: Source[]) => {
       stopRef.current = null;
       setMood(failed ? "failed" : "done");
       if (!failed && saving && chatId && reply) {
-        saveMessage(chatId, { role: "assistant", content: reply, model: usedModel, category: cat, mode })
+        saveMessage(chatId, { role: "assistant", content: withSources(reply, sources), model: usedModel, category: cat, mode })
           .then(refreshChats)
           .catch(() => setNotice("TAIZU's reply couldn't be saved."));
       }
@@ -453,16 +459,19 @@ export default function TaizuApp() {
           ? modelContent(x.text, (x.files ?? []).map((f) => (i === usable.length - 1 ? f : { ...f, dataUrl: undefined })))
           : x.text,
       }));
-      setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe }]);
+      const useWeb = web && !safe;
+      setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe, searching: useWeb }]);
       let reply = "";
       let used = "";
+      let found: Source[] | undefined;
       const ctrl = new AbortController();
       stopRef.current = () => ctrl.abort();
       const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
-        await streamChat({ messages: history, mode, safe, tone }, (ev) => {
+        await streamChat({ messages: history, mode, safe, tone, web: useWeb }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
-          if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
+          if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false }); }
+          else if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
           else if (ev.type === "model" || ev.type === "switch") {
             used = ev.model;
             patch({ model: ev.model });
@@ -473,7 +482,7 @@ export default function TaizuApp() {
             reply += ev.text;
             patch({ text: reply });
           } else if (ev.type === "error") {
-            patch({ text: reply || ev.message, failed: !reply });
+            patch({ text: reply || ev.message, failed: !reply, searching: false });
           }
         }, () => setNotice(WAKING), ctrl.signal);
       } catch {
@@ -484,8 +493,8 @@ export default function TaizuApp() {
           patch({ text: "TAIZU couldn't reach the server. Check your connection and try again.", failed: true });
         }
       }
-      patch({ streaming: false });
-      finish(reply, used, !reply);
+      patch({ streaming: false, searching: false });
+      finish(reply, used, !reply, found);
       return;
     }
 
@@ -998,7 +1007,17 @@ export default function TaizuApp() {
                 ) : (
                   <div key={m.id} className="msg a">
                     {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
-                    {m.failed ? <div className="failed">{m.text}</div> : <><Markdown text={m.text} />{m.streaming && <span className="cursor" />}</>}
+                    {m.searching && !m.text && <div className="searching"><IconGlobe />Searching the web…</div>}
+                    {m.failed ? <div className="failed">{m.text}</div> : <><Markdown text={linkCitations(m.text, m.sources)} />{m.streaming && !m.searching && <span className="cursor" />}</>}
+                    {!!m.sources?.length && !m.streaming && (
+                      <div className="sources" aria-label="Sources">
+                        {m.sources.map((src, i) => (
+                          <a key={src.url + i} href={src.url} target="_blank" rel="noopener noreferrer nofollow" title={src.title}>
+                            <b>{i + 1}</b><span>{domain(src.url)}</span>
+                          </a>
+                        ))}
+                      </div>
+                    )}
                     {!m.streaming && !m.failed && m.text && (
                       <div className="actions">
                         <button onClick={() => copyAnswer(m)} aria-label="Copy answer" title="Copy">{copiedId === m.id ? <span className="ok">Copied</span> : <IconCopy />}</button>
@@ -1054,7 +1073,20 @@ export default function TaizuApp() {
             >
               <IconShield />
             </button>
-            <button type="button" className="ic" aria-label="Web search"><IconGlobe /></button>
+            <button
+              type="button"
+              className={`ic web-toggle ${web ? "on" : ""}`}
+              aria-label={web ? "Web search is on. Turn it off" : "Search the web"}
+              aria-pressed={web}
+              title={web ? "Web search on" : "Search the web"}
+              onClick={() => {
+                if (safe) { setNotice("Web search is off in Safe mode, because the search service receives your search words."); return; }
+                if (!user || !API_URL) { setNotice("Sign in to search the web."); return; }
+                setWeb((w) => !w);
+              }}
+            >
+              <IconGlobe />
+            </button>
             <button type="button" className={`ic mic ${listening ? "on" : ""}`} aria-label={listening ? "Stop voice typing" : "Voice typing"} aria-pressed={listening} onClick={toggleListen}><IconMic /></button>
             <div className="seg" role="group" aria-label="Mode">
               <button type="button" aria-pressed={!fast} onClick={() => setMode(false)}>Best</button>

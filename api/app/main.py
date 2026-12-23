@@ -22,6 +22,7 @@ import time
 from app.providers.openai_compat import has_key
 from app.router import smart
 from app.router.smart import route
+from app import search
 
 app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
 
@@ -64,6 +65,7 @@ class ChatIn(BaseModel):
     section: Literal["chat", "code", "image"] | None = None
     tone: str | None = Field(default=None, max_length=40)
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    web: bool = False
 
 
 @app.get("/health")
@@ -82,7 +84,7 @@ def status() -> dict:
     """Which models are ready. Shows only whether a key is set and the last error code, never keys or chat text."""
     now = time.monotonic()
     url = config.SUPABASE_URL
-    return {"sign_in": {
+    return {"web_search": search.available(), "sign_in": {
         "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
         "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
     }, "models": [{
@@ -117,12 +119,19 @@ def images_count(history: list[dict]) -> int:
     return sum(1 for m in history if isinstance(m["content"], list) for p in m["content"] if p["type"] == "image_url")
 
 
+async def _fake_search(q: str) -> list[dict]:
+    return [{"title": "Example result one", "url": "https://example.com/one", "content": "One."},
+            {"title": "Example result two", "url": "https://example.org/two", "content": "Two."}]
+
+
 async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> AsyncIterator[str]:
     text = f"This is a test answer from {model}. Safe mode is {'on' if safe else 'off'}."
     last = messages[-1]["content"]
     if isinstance(last, list):
         n = sum(1 for p in last if p["type"] == "image_url")
         text = f"I can see {n} image(s). This is a test answer from {model}."
+    elif any("Web search results" in m["content"] for m in messages if m["role"] == "system"):
+        text = "Here is what I found today [1], and more here [2]."
     elif "markdown" in last:
         text = ("Sure! Here is an overview of **TAIZU**.\n\n---\n\n## What is TAIZU?\n\n| Aspect | Details |\n|---|---|\n"
                 "| **Creator** | AIVIZOR |\n| **Founder** | Muhammad Ali Raza |\n\n- Smart Router\n- Safe mode\n\n"
@@ -147,9 +156,22 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
         raise HTTPException(413, "Please attach at most 4 images in one message.")
     kwargs = {"stream_fn": _fake} if config.FAKE_PROVIDERS else {}
 
+    if body.web and body.safe:
+        raise HTTPException(400, "Web search is off in Safe mode.")
+    if body.web and not search.available() and not config.FAKE_PROVIDERS:
+        raise HTTPException(503, "Web search isn't set up yet.")
+    if body.web and not limits.take(user_id, False, kind="web"):
+        raise HTTPException(429, "You've used today's web searches. They reset tomorrow.")
+
     async def events():
         yield f"data: {json.dumps({'type': 'category', 'category': category})}\n\n"
-        async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, **kwargs):
+        extra = ""
+        if body.web:
+            yield f"data: {json.dumps({'type': 'searching'})}\n\n"
+            results = await (_fake_search(last_text) if config.FAKE_PROVIDERS else search.search(last_text))
+            yield f"data: {json.dumps({'type': 'sources', 'sources': [{'title': r['title'], 'url': r['url']} for r in results]})}\n\n"
+            extra = search.context(results) if results else "\nWeb search found nothing useful; say so if the answer needs current information."
+        async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, extra_system=extra, **kwargs):
             yield f"data: {json.dumps(ev)}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
