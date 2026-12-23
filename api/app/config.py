@@ -27,6 +27,7 @@ SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "").strip().strip('"').strip(
 DAILY_LIMIT = int(os.getenv("DAILY_LIMIT", "150"))
 SAFE_DAILY_LIMIT = int(os.getenv("SAFE_DAILY_LIMIT", "40"))
 WEB_DAILY_LIMIT = int(os.getenv("WEB_DAILY_LIMIT", "15"))
+IMAGE_DAILY_LIMIT = int(os.getenv("IMAGE_DAILY_LIMIT", "8"))
 
 # For local tests only: answer with a fake model instead of calling providers.
 FAKE_PROVIDERS = os.getenv("TAIZU_FAKE_PROVIDERS") == "1"

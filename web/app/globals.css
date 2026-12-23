@@ -375,7 +375,21 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .list button.item { font: inherit; border: 0; background: transparent; width: 100%; text-align: left; }
 .list button.item:focus-visible { outline: 2px solid #fff; }
 
+
+/* Image section */
+.bar.image-mode .web-toggle, .bar.image-mode .ic[aria-label="Attach files"] { display: none; }
+.gen { margin: 4px 0 0; max-width: min(520px, 100%); border-radius: 18px; overflow: hidden; border: 1px solid rgba(255, 255, 255, 0.08); background: rgba(255, 255, 255, 0.03); animation: genIn 0.6s ease-out; }
+.gen img { display: block; width: 100%; height: auto; }
+@keyframes genIn { from { opacity: 0; filter: blur(16px); transform: scale(0.98); } to { opacity: 1; filter: none; transform: none; } }
+.painting { position: relative; display: grid; place-items: center; width: min(420px, 100%); aspect-ratio: 1; border-radius: 18px; overflow: hidden; color: var(--quiet); font-size: 14px; background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.07); }
+.painting span { position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, rgba(255, 255, 255, 0.07) 50%, transparent 70%); background-size: 220% 100%; animation: shimmer 1.6s linear infinite; }
+@keyframes shimmer { from { background-position: 120% 0; } to { background-position: -120% 0; } }
+.gen-gone { font-size: 13.5px; color: var(--quiet); padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.04); border: 1px dashed rgba(255, 255, 255, 0.12); max-width: 420px; }
+.size-seg button { min-width: 44px; }
+
 @media (max-width: 760px) {
+  .seg.size-seg { display: flex; }
+  .size-seg button { min-width: 36px; padding-left: 6px; padding-right: 6px; font-size: 12px; }
   .preview { inset: 0; width: auto; border-radius: 0; }
   .app { grid-template-columns: minmax(0, 1fr); padding: 10px; }
   .app .sidebar {

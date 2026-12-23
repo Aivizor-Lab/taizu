@@ -22,7 +22,7 @@ import time
 from app.providers.openai_compat import has_key
 from app.router import smart
 from app.router.smart import route
-from app import search
+from app import images, search
 
 app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
 
@@ -84,7 +84,8 @@ def status() -> dict:
     """Which models are ready. Shows only whether a key is set and the last error code, never keys or chat text."""
     now = time.monotonic()
     url = config.SUPABASE_URL
-    return {"web_search": search.available(), "web_search_problem": search.last_problem["search"], "sign_in": {
+    return {"images": images.available(), "image_problem": images.last_problem["image"],
+            "web_search": search.available(), "web_search_problem": search.last_problem["search"], "sign_in": {
         "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
         "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
     }, "models": [{
@@ -93,6 +94,27 @@ def status() -> dict:
         "paused_seconds": max(0, round(smart._cooldown.get(m.id, 0) - now)),
         "last_error": smart.last_error.get(m.id),
     } for m in MODELS]}
+
+
+class ImageIn(BaseModel):
+    prompt: str = Field(min_length=1, max_length=2000)
+    size: Literal["square", "portrait", "landscape"] = "square"
+
+
+@app.post("/image")
+async def make_image(body: ImageIn, user_id: str = Depends(current_user)):
+    """Makes a picture. The picture is returned to the browser and not stored on the server."""
+    if not images.available() and not config.FAKE_PROVIDERS:
+        raise HTTPException(503, "Image making isn't set up yet.")
+    if not limits.take(user_id, False, kind="image"):
+        raise HTTPException(429, f"You've made today's {config.IMAGE_DAILY_LIMIT} images. More tomorrow.")
+    if config.FAKE_PROVIDERS:
+        png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        return {"image": "data:image/png;base64," + png, "model": "FLUX.2 Klein"}
+    out = await images.make(body.prompt, body.size)
+    if not out:
+        raise HTTPException(502, "Couldn't make the image right now. Please try again in a minute.")
+    return {"image": out[0], "model": out[1]}
 
 
 @app.get("/route-preview")

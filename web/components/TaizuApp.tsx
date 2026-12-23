@@ -6,11 +6,12 @@ import { Logo } from "./Logo";
 import Markdown from "./Markdown";
 import Preview from "./Preview";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
+import { makeImage, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
 import { splitSources, withSources, linkCitations, domain, needsFreshFacts, type Source } from "@/lib/sources";
 import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
-  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings,
+  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings, IconDownload,
   IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash, IconFolder, IconShare,
 } from "./icons";
 import { API_URL, streamChat, warmUp } from "@/lib/api";
@@ -22,12 +23,13 @@ import {
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; image?: string; imageGone?: boolean; prompt?: string };
 type Spot = "button" | "seat" | "corner";
 
 // A saved message: user messages may carry files.
 function fromStored(id: string, role: string, content: string, model?: string | null): Msg {
   if (role !== "user") {
+    if (content.startsWith(GEN_TAG)) return { id, from: "taizu", text: "", model: model ?? undefined, imageGone: true, prompt: content.slice(GEN_TAG.length).trim() };
     const { text, sources } = splitSources(content);
     return { id, from: "taizu", text, model: model ?? undefined, sources };
   }
@@ -71,7 +73,8 @@ export default function TaizuApp() {
   const [tone, setTone] = useState<Tone>("friendly");
   const [files, setFiles] = useState<Attachment[]>([]);
   const [web, setWeb] = useState(false);
-  const [section, setSection] = useState<"chat" | "code">("chat");
+  const [section, setSection] = useState<"chat" | "code" | "image">("chat");
+  const [imgSize, setImgSize] = useState<ImageSize>("square");
   const [reading, setReading] = useState(false);
   const [dropping, setDropping] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -405,6 +408,9 @@ export default function TaizuApp() {
 
   // Asks TAIZU. With again=true, the last answer is replaced (Regenerate).
   const ask = async (text: string, again: boolean, attached: Attachment[] = []) => {
+    if (API_URL && user && !attached.length && (section === "image" || (section === "chat" && wantsImage(text)))) {
+      return paint(text, again);
+    }
     setBusy(true);
     const hasImage = attached.some((f) => f.kind === "image");
     const cat: Category = hasImage ? "research" : section === "code" ? "code" : detectCategory(text);
@@ -529,10 +535,64 @@ export default function TaizuApp() {
     stopRef.current = () => { clearTimeout(wait); finish("", m, true); };
   };
 
+  // Makes a picture. Pictures are shown here and can be downloaded; they are not stored on TAIZU's servers.
+  const paint = async (text: string, again: boolean) => {
+    setBusy(true);
+    setRole("artist");
+    setMood("thinking");
+    const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
+    const userMsg: Msg = { id: newLocalId(), from: "user", text };
+    const id = newLocalId();
+    setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, prompt: text }]);
+    let chatId = activeChat;
+    const saving = !temp;
+    if (saving) {
+      try {
+        if (again) { if (chatId) await deleteLastAnswer(chatId); }
+        else {
+          if (!chatId) {
+            const c = await createConversation(text, folderView);
+            chatId = c.id;
+            setActiveChat(c.id);
+            setChats((list) => [c, ...list]);
+          }
+          await saveMessage(chatId, { role: "user", content: text, category: "image", mode: "best" });
+        }
+      } catch { setNotice("This message couldn't be saved. It is still shown here."); }
+    }
+    const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
+    showModel("image");
+    try {
+      const out = await makeImage(text, imgSize);
+      patch({ image: out.image, model: out.model, streaming: false });
+      setModel(out.model);
+      setMood("done");
+      if (saving && chatId) {
+        saveMessage(chatId, { role: "assistant", content: `${GEN_TAG} ${text}`, model: out.model, category: "image", mode: "best" })
+          .then(refreshChats).catch(() => {});
+      }
+    } catch (e) {
+      patch({ text: e instanceof Error ? e.message : "Couldn't make the image.", failed: true, streaming: false });
+      setMood("failed");
+    }
+    setBusy(false);
+    setTimeout(() => { setMood("idle"); setRole("host"); }, 1800);
+  };
+
+  const downloadImage = (m: Msg) => {
+    if (!m.image) return;
+    const a = document.createElement("a");
+    a.href = m.image;
+    a.download = `taizu-${(m.prompt ?? "image").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}.${m.image.startsWith("data:image/png") ? "png" : "jpg"}`;
+    a.click();
+  };
+
   const regenerate = () => {
     if (busy) return;
     const lastUser = [...messages].reverse().find((x) => x.from === "user");
-    if (lastUser) ask(lastUser.text, true, lastUser.files ?? []);
+    const lastAnswer = messages[messages.length - 1];
+    if (lastUser && lastAnswer?.from === "taizu" && (lastAnswer.image || lastAnswer.imageGone || lastAnswer.prompt)) paint(lastUser.text, true);
+    else if (lastUser) ask(lastUser.text, true, lastUser.files ?? []);
   };
 
   const copyAnswer = (m: Msg) => {
@@ -875,7 +935,7 @@ export default function TaizuApp() {
             <div className="list">
               <button className={`item ${section === "chat" ? "on-soft" : ""}`} aria-pressed={section === "chat"} onClick={() => { setSection("chat"); newChat(); }}><IconChat /><span>Chat</span></button>
               <button className={`item ${section === "code" ? "on-soft" : ""}`} aria-pressed={section === "code"} onClick={() => { setSection("code"); newChat(); }}><IconCode /><span>Code</span></button>
-              <div className="item dim" title="Coming in Phase 4"><IconImage /><span>Image</span><em>soon</em></div>
+              <button className={`item ${section === "image" ? "on-soft" : ""}`} aria-pressed={section === "image"} onClick={() => { setSection("image"); newChat(); }}><IconImage /><span>Image</span></button>
             </div>
             {user && (
               <>
@@ -1000,8 +1060,8 @@ export default function TaizuApp() {
           <div className="thread" ref={thread}>
             {messages.length === 0 ? (
               <div className="hello">
-                <h1>{temp ? "Temporary chat" : section === "code" ? "What do you want to build?" : user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
-                <div>{temp ? "This chat won't be saved or shown in your history. It's gone when you leave." : section === "code" ? "Describe an app, game or page. TAIZU writes it and you can run it right here." : "Ask anything, in any language."}</div>
+                <h1>{temp ? "Temporary chat" : section === "image" ? "What should I paint?" : section === "code" ? "What do you want to build?" : user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
+                <div>{temp ? "This chat won't be saved or shown in your history. It's gone when you leave." : section === "image" ? "Describe a picture: what's in it, the style, the light. Pictures aren't stored on our servers; download the ones you like." : section === "code" ? "Describe an app, game or page. TAIZU writes it and you can run it right here." : "Ask anything, in any language."}</div>
               </div>
             ) : (
               messages.map((m) =>
@@ -1013,6 +1073,14 @@ export default function TaizuApp() {
                 ) : (
                   <div key={m.id} className="msg a">
                     {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
+                    {m.prompt !== undefined && m.streaming && <div className="painting" aria-label="Making your image"><span />Painting…</div>}
+                    {m.image && (
+                      <figure className="gen">
+                        {/* eslint-disable-next-line @next/next/no-img-element -- generated picture shown from memory */}
+                        <img src={m.image} alt={m.prompt ?? "Generated image"} />
+                      </figure>
+                    )}
+                    {m.imageGone && <div className="gen-gone">This picture isn&apos;t kept on TAIZU&apos;s servers, for your privacy. Use ↻ to make it again.</div>}
                     {m.searching && !m.text && <div className="searching"><IconGlobe />Searching the web…</div>}
                     {m.failed ? <div className="failed">{m.text}</div> : <SmoothAnswer key={m.id} text={linkCitations(m.text, m.sources)} live={!!m.streaming} />}
                     {m.noResults && !m.streaming && <div className="no-results"><IconGlobe />Web search found no results this time.</div>}
@@ -1023,6 +1091,14 @@ export default function TaizuApp() {
                             <b>{i + 1}</b><span>{domain(src.url)}</span>
                           </a>
                         ))}
+                      </div>
+                    )}
+                    {!m.streaming && !m.failed && (m.image || m.imageGone) && (
+                      <div className="actions">
+                        {m.image && <button onClick={() => downloadImage(m)} aria-label="Download image" title="Download"><IconDownload /></button>}
+                        {m.id === messages[messages.length - 1]?.id && (
+                          <button onClick={regenerate} disabled={busy} aria-label="Make it again" title="Make it again"><IconRedo /></button>
+                        )}
                       </div>
                     )}
                     {!m.streaming && !m.failed && m.text && (
@@ -1049,7 +1125,7 @@ export default function TaizuApp() {
               <button className="text-btn" onClick={() => setNotice("")}>OK</button>
             </div>
           )}
-          <form className={`bar glass ${files.length || reading ? "has-files" : ""}`} ref={bar} onSubmit={send}>
+          <form className={`bar glass ${files.length || reading ? "has-files" : ""} ${section === "image" ? "image-mode" : ""}`} ref={bar} onSubmit={send}>
             {(files.length > 0 || reading) && (
               <div className="tray">
                 <FileChips files={files} onRemove={removeFile} />
@@ -1095,10 +1171,18 @@ export default function TaizuApp() {
               <IconGlobe />
             </button>
             <button type="button" className={`ic mic ${listening ? "on" : ""}`} aria-label={listening ? "Stop voice typing" : "Voice typing"} aria-pressed={listening} onClick={toggleListen}><IconMic /></button>
-            <div className="seg" role="group" aria-label="Mode">
-              <button type="button" aria-pressed={!fast} onClick={() => setMode(false)}>Best</button>
-              <button type="button" aria-pressed={fast} onClick={() => setMode(true)}>Fast</button>
-            </div>
+            {section === "image" ? (
+              <div className="seg size-seg" role="group" aria-label="Picture shape">
+                {([["square", "1:1", "Square"], ["portrait", "3:4", "Portrait"], ["landscape", "4:3", "Landscape"]] as const).map(([v, l, t]) => (
+                  <button key={v} type="button" aria-pressed={imgSize === v} aria-label={t} title={t} onClick={() => setImgSize(v)}>{l}</button>
+                ))}
+              </div>
+            ) : (
+              <div className="seg" role="group" aria-label="Mode">
+                <button type="button" aria-pressed={!fast} onClick={() => setMode(false)}>Best</button>
+                <button type="button" aria-pressed={fast} onClick={() => setMode(true)}>Fast</button>
+              </div>
+            )}
             <button type="submit" className={`ic send ${busy ? "stop" : ""}`} aria-label={busy ? "Stop" : "Send"}>{busy ? <IconStop /> : <IconSend />}</button>
           </form>
         </section>

@@ -76,3 +76,29 @@ def test_web_search_sends_sources_then_answer():
     r2 = c.post("/chat", json={"messages": [{"role": "user", "content": "x"}], "web": True, "safe": True}, headers={"Authorization": "Bearer test"})
     assert r2.status_code == 400
     os.environ.pop("TAIZU_FAKE_PROVIDERS"); reload(config); reload(main)
+
+
+def test_image_endpoint_and_daily_limit():
+    import os
+    os.environ["TAIZU_FAKE_PROVIDERS"] = "1"
+    os.environ["IMAGE_DAILY_LIMIT"] = "2"
+    from importlib import reload
+    from app import config, limits, main
+    reload(config); reload(limits); reload(main)
+    from fastapi.testclient import TestClient
+    c = TestClient(main.app)
+    h = {"Authorization": "Bearer test"}
+    for _ in range(2):
+        r = c.post("/image", json={"prompt": "a red fox"}, headers=h)
+        assert r.status_code == 200 and r.json()["image"].startswith("data:image/")
+    assert c.post("/image", json={"prompt": "again"}, headers=h).status_code == 429
+    for k in ("TAIZU_FAKE_PROVIDERS", "IMAGE_DAILY_LIMIT"):
+        os.environ.pop(k)
+    reload(config); reload(limits); reload(main)
+
+
+def test_pick_image_handles_rest_envelope():
+    import httpx
+    from app.images import _pick_image
+    r = httpx.Response(200, json={"result": {"image": "AAAA"}, "success": True})
+    assert _pick_image(r) == "data:image/jpeg;base64,AAAA"

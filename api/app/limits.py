@@ -9,7 +9,7 @@ _counts: dict[tuple, int] = {}
 def take(user_id: str, safe: bool, kind: str = "chat") -> bool:
     day = dt.date.today().isoformat()
     key = (user_id, day, safe, kind)
-    limit = config.WEB_DAILY_LIMIT if kind == "web" else config.SAFE_DAILY_LIMIT if safe else config.DAILY_LIMIT
+    limit = config.IMAGE_DAILY_LIMIT if kind == "image" else config.WEB_DAILY_LIMIT if kind == "web" else config.SAFE_DAILY_LIMIT if safe else config.DAILY_LIMIT
     if _counts.get(key, 0) >= limit:
         return False
     _counts[key] = _counts.get(key, 0) + 1
