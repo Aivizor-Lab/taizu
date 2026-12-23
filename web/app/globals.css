@@ -111,6 +111,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.04));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 10px 40px rgba(0, 0, 0, 0.45);
 }
+.tag[hidden] { display: none; }
 .tag { position: fixed; right: 14px; bottom: 10px; z-index: 9; font-size: 13px; color: var(--quiet); }
 
 /* App shell */
@@ -496,6 +497,33 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .to-end svg.i { width: 18px; height: 18px; }
 @keyframes toEndIn { from { opacity: 0; transform: translateY(6px); } }
 .to-end:focus-visible { outline: 2px solid #fff; }
+
+
+/* About, Privacy, Terms and links to them */
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.land-nav { position: absolute; left: 0; right: 0; bottom: max(18px, env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: 6px; }
+.land-nav a, .info-nav a { padding: 10px 12px; font-size: 13.5px; color: var(--quiet); text-decoration: none; border-radius: 10px; }
+.land-nav a:hover, .info-nav a:hover { color: var(--ink); }
+.land-nav a:focus-visible, .info a:focus-visible, .signin a:focus-visible { outline: 2px solid #fff; }
+.share-body.info { max-width: 720px; padding-bottom: 48px; line-height: 1.7; color: #d4d4d8; }
+.info h1 { color: var(--ink); font-weight: 700; }
+.info h2 { margin: 34px 0 8px; font-size: 20px; font-weight: 650; color: var(--ink); }
+.info h3 { margin: 20px 0 6px; font-size: 16px; font-weight: 650; color: var(--ink); }
+.info p { margin: 0 0 12px; }
+.info ul { margin: 0 0 12px; padding-left: 1.3em; list-style: disc; }
+.info li { margin: 6px 0; }
+.info li::marker { color: var(--quiet); }
+.info b { color: var(--ink); font-weight: 650; }
+.info main a, .info p a, .info li a, .signin p a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgba(255, 255, 255, 0.4); }
+.info-nav { display: flex; gap: 6px; margin: 40px -12px 0; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, 0.08); }
+.delete-box { display: grid; gap: 12px; }
+.delete-box label { display: grid; gap: 6px; font-size: 13.5px; }
+.delete-box input { all: unset; min-height: 42px; padding: 0 12px; border-radius: 12px; font-size: 16px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.14); }
+.delete-box input:focus { border-color: rgba(255, 255, 255, 0.5); }
+.delete-box > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.delete-box .btn { flex: 1; justify-content: center; white-space: nowrap; }
+.delete-box .btn.del { color: #ff8a93; }
+.delete-box .btn:disabled { opacity: 0.45; cursor: default; }
 
 @media (max-width: 760px) {
   .canvas-scroll { padding: 10px; }

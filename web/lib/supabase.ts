@@ -158,6 +158,15 @@ export async function deleteLastAnswer(conversationId: string): Promise<void> {
   if (data?.[0]) await sb.from("messages").delete().eq("id", data[0].id);
 }
 
+// Deletes the account and everything saved in it. Can't be undone.
+export async function deleteMyAccount(): Promise<void> {
+  const sb = supabase();
+  if (!sb) throw new Error("offline");
+  const { error } = await sb.rpc("delete_my_account");
+  if (error) throw error;
+  await sb.auth.signOut({ scope: "local" }).catch(() => {});
+}
+
 // Everything this user has saved, for "Download my data".
 export async function exportMyData(): Promise<unknown> {
   const sb = supabase();

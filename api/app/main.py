@@ -124,6 +124,13 @@ def route_preview(text: str) -> dict:
     return {"category": detect_category(text)}
 
 
+def search_words(text: str) -> str:
+    """Only what the user typed. Text from attached files must never go to the search service."""
+    for mark in ("\n\n[File: ", "\n\n[An image named "):
+        text = text.split(mark, 1)[0]
+    return text.strip()
+
+
 def memory_guide(items: list[str]) -> str:
     known = "\n".join(f"- {m}" for m in items) if items else "(nothing yet)"
     return (
@@ -235,7 +242,8 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
         extra = ""
         if body.web:
             yield f"data: {json.dumps({'type': 'searching'})}\n\n"
-            results = await (_fake_search(last_text) if config.FAKE_PROVIDERS else search.search(last_text))
+            q = search_words(last_text)
+            results = await (_fake_search(q) if config.FAKE_PROVIDERS else search.search(q))
             yield f"data: {json.dumps({'type': 'sources', 'sources': [{'title': r['title'], 'url': r['url']} for r in results]})}\n\n"
             extra = search.context(results) if results else search.NO_RESULTS
         if body.section == "code":
