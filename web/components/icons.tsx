@@ -53,3 +53,4 @@ export const IconSpeaker = () => <I d="M4 10v4h4l5 4V6L8 10H4ZM16 9a4 4 0 0 1 0 
 export const IconGhost = () => <I d="M6 20V10a6 6 0 0 1 12 0v10l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 20ZM10 11h.01M14 11h.01" />;
 export const IconDownload = () => <I d="M12 4v11M7 10l5 5 5-5M5 20h14" />;
 export const IconSidebar = () => <I d="M4 5h16v14H4zM9 5v14" />;
+export const IconDoc = () => <I d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6" />;

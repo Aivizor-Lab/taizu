@@ -166,6 +166,12 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> 
                 "try{localStorage.x=1;document.title='storage-ok'}catch(e){document.title='storage-blocked'}</script></body></html>\n```\n\nTap the button to count.")
     elif any("searched the web" in m["content"] for m in messages if m["role"] == "system"):
         text = "Here is what I found today [1], and more here [2]."
+    elif "letter" in last:
+        text = ("# Leave Application\n\n**To:** The Principal  \n**Date:** 23 December 2026\n\nRespected Sir,\n\n"
+                "I am writing to request leave for **three days** because of a family wedding. " * 1 +
+                "I will complete all missed work on my return.\n\n## Details\n\n- From: 26 December\n- To: 28 December\n\n"
+                "| Day | Reason |\n|---|---|\n| 26 Dec | Travel |\n| 27 Dec | Wedding |\n\n1. I will submit my assignment early.\n2. I will take notes from a friend.\n\n"
+                "> Thank you for your kind consideration.\n\nYours sincerely,  \nAli")
     elif "stress" in last:
         text = ("# Top 5 AI-focused Companies & Start-ups in Pakistan (2024-2025)\n\n"
                 "| # | Company | Year founded | Core AI focus | Notable products / services | Website |\n|---|---|---|---|---|---|\n"

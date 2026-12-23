@@ -5,13 +5,18 @@ import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
 import Preview from "./Preview";
+import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT } from "./Canvas";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
 import { makeImage, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
+
+// Requests for a piece of writing to keep: these open in the Canvas when done.
+const DOC_REQ = /\b(write|draft|create|prepare|make|compose)\b[^.?!]{0,40}\b(essay|letter|application|report|article|document|cv|resume|cover letter|proposal|blog post|speech|notes|assignment|story|summary|plan|contract)\b|\b(likh do|likhdo|likho|likh den|tayyar kar do)\b/i;
+const wantsDocument = (text: string) => DOC_REQ.test(text);
 import { splitSources, withSources, linkCitations, domain, needsFreshFacts, type Source } from "@/lib/sources";
 import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
-  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings, IconDownload, IconSidebar,
+  IconAttach, IconChat, IconCode, IconGlobe, IconImage, IconShield, IconStop, IconCopy, IconRedo, IconSpeaker, IconGhost, IconSettings, IconDownload, IconSidebar, IconDoc,
   IconMenu, IconMic, IconPlus, IconSearch, IconSend, IconTrash, IconFolder, IconShare,
 } from "./icons";
 import { API_URL, streamChat, warmUp } from "@/lib/api";
@@ -515,6 +520,7 @@ export default function TaizuApp() {
       }
       patch({ streaming: false, searching: false });
       finish(reply, used, !reply, found);
+      if (reply.length > 400 && wantsDocument(text)) openCanvas({ id, from: "taizu", text: reply });
       return;
     }
 
@@ -596,6 +602,17 @@ export default function TaizuApp() {
     a.download = `taizu-${(m.prompt ?? "image").toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40)}.${m.image.startsWith("data:image/png") ? "png" : "jpg"}`;
     a.click();
   };
+
+  useEffect(() => {
+    const save = (e: Event) => {
+      const { id, text } = (e as CustomEvent<{ id: string; text: string }>).detail;
+      setMessages((list) => list.map((x) => (x.id === id ? { ...x, text } : x)));
+    };
+    window.addEventListener(CANVAS_SAVE_EVENT, save);
+    return () => window.removeEventListener(CANVAS_SAVE_EVENT, save);
+  }, []);
+
+  const openCanvas = (m: Msg) => window.dispatchEvent(new CustomEvent(CANVAS_EVENT, { detail: { id: m.id, text: m.text } }));
 
   const regenerate = () => {
     if (busy) return;
@@ -933,6 +950,7 @@ export default function TaizuApp() {
       )}
 
       <Preview />
+      <Canvas />
 
       {settingsOpen && (
         <div className="signin-wrap" onClick={() => setSettingsOpen(false)}>
@@ -1167,6 +1185,7 @@ export default function TaizuApp() {
                     )}
                     {!m.streaming && !m.failed && m.text && (
                       <div className="actions">
+                        {m.text.length > 280 && <button onClick={() => openCanvas(m)} aria-label="Open in Canvas" title="Open in Canvas (edit, Word, PDF)"><IconDoc /></button>}
                         <button onClick={() => copyAnswer(m)} aria-label="Copy answer" title="Copy">{copiedId === m.id ? <span className="ok">Copied</span> : <IconCopy />}</button>
                         {canSpeak() && (
                           <button onClick={() => toggleSpeak(m)} aria-label={speaking === m.id ? "Stop reading" : "Read aloud"} aria-pressed={speaking === m.id} title={speaking === m.id ? "Stop" : "Read aloud"} className={speaking === m.id ? "on" : ""}>

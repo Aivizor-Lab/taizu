@@ -23,9 +23,11 @@ export default function Preview() {
   useEffect(() => {
     const open = (e: Event) => { setCode((e as CustomEvent<string>).detail); setRun((n) => n + 1); };
     const key = (e: KeyboardEvent) => { if (e.key === "Escape") setCode(null); };
+    const close = () => setCode(null);
     window.addEventListener(PREVIEW_EVENT, open);
+    window.addEventListener("taizu-canvas", close);
     window.addEventListener("keydown", key);
-    return () => { window.removeEventListener(PREVIEW_EVENT, open); window.removeEventListener("keydown", key); };
+    return () => { window.removeEventListener(PREVIEW_EVENT, open); window.removeEventListener("taizu-canvas", close); window.removeEventListener("keydown", key); };
   }, []);
 
   // Desktop: make room for the preview so the chat stays usable beside it.
