@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
+import { alreadyKnown, factFromUser, splitMemory } from "@/lib/memory";
 import Preview from "./Preview";
 import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT } from "./Canvas";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
@@ -549,11 +550,11 @@ export default function TaizuApp() {
       let reply = "";
       let used = "";
       let found: Source[] | undefined;
+      const remember = memoryOn && !temp;
       const ctrl = new AbortController();
       stopRef.current = () => ctrl.abort();
       const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
-        const remember = memoryOn && !temp;
         await streamChat({ messages: history, mode, safe, tone, web: useWeb, section, memory: remember ? memories.map((x) => x.content) : [], memory_on: remember }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
           if (ev.type === "searching") patch({ searching: true });
@@ -584,10 +585,11 @@ export default function TaizuApp() {
       const mem = splitMemory(reply);
       reply = mem.text;
       patch({ text: reply });
-      if (mem.fact && memoryOn && !temp) {
-        addMemory(mem.fact)
+      const fact = remember && reply ? mem.fact ?? factFromUser(text) : undefined;
+      if (fact && !alreadyKnown(fact, memories.map((x) => x.content))) {
+        addMemory(fact)
           .then((m) => { setMemories((list) => [m, ...list]); patch({ memoryNote: m.content }); })
-          .catch(() => {});
+          .catch(() => setNotice("TAIZU couldn't save this to memory. Please try again."));
       }
       finish(reply, used, !reply, found);
       if (reply.length > 400 && wantsDocument(text)) openCanvas({ id, from: "taizu", text: reply });
@@ -1475,13 +1477,4 @@ function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
       <Markdown text={behind ? text.slice(0, shown) : text} />
     </div>
   );
-}
-
-// TAIZU marks something to remember as <memory>…</memory> at the end of an answer. Never shown in the chat.
-function splitMemory(raw: string): { text: string; fact?: string } {
-  const m = /<memory>([\s\S]*?)<\/memory>/i.exec(raw);
-  let text = raw.replace(/<memory>[\s\S]*?<\/memory>/gi, "");
-  text = text.replace(/<(m(e(m(o(r(y(>[\s\S]*)?)?)?)?)?)?)?$/i, "");
-  const fact = m?.[1]?.trim().replace(/\s+/g, " ").slice(0, 300);
-  return { text: text.trimEnd(), fact: fact || undefined };
 }
