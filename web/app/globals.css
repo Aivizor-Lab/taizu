@@ -29,6 +29,43 @@ body { font: 16px/1.55 var(--font-inter), system-ui, -apple-system, "Segoe UI", 
     linear-gradient(180deg, transparent 50%, rgba(60, 14, 20, 0.16) 100%),
     var(--bg);
 }
+/* Section moods: each is a still layer that fades in, so switching is smooth and scrolling stays light. */
+.bg > i { position: absolute; inset: 0; opacity: 0; transition: opacity 0.9s ease; }
+.bg[data-section="code"] > .bg-code, .bg[data-section="image"] > .bg-image { opacity: 1; }
+.bg-code {
+  background:
+    radial-gradient(130% 55% at 50% 112%, rgba(26, 132, 150, 0.40), rgba(20, 74, 116, 0.18) 48%, transparent 78%),
+    var(--bg);
+}
+.bg-code::after {
+  content: ""; position: absolute; inset: 0;
+  background:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px) 0 0 / 28px 28px;
+  -webkit-mask-image: radial-gradient(75% 65% at 50% 45%, #000 20%, transparent 85%);
+  mask-image: radial-gradient(75% 65% at 50% 45%, #000 20%, transparent 85%);
+}
+.bg-image { opacity: 1; }
+.bg-code {
+  background:
+    radial-gradient(130% 55% at 50% 112%, rgba(24, 120, 140, 0.34), rgba(20, 70, 110, 0.16) 48%, transparent 78%),
+    linear-gradient(rgba(255, 255, 255, 0.028) 1px, transparent 1px) 0 0 / 28px 28px,
+    linear-gradient(90deg, rgba(255, 255, 255, 0.028) 1px, transparent 1px) 0 0 / 28px 28px,
+    var(--bg);
+  -webkit-mask-image: linear-gradient(180deg, #000 0, #000 100%);
+}
+.bg-code::after {
+  content: ""; position: absolute; inset: 0;
+  background: radial-gradient(80% 60% at 50% 40%, transparent 30%, var(--bg) 95%);
+}
+.bg-image {
+  background:
+    radial-gradient(60% 48% at 16% 108%, rgba(214, 72, 120, 0.40), transparent 70%),
+    radial-gradient(55% 48% at 52% 115%, rgba(236, 160, 64, 0.32), transparent 70%),
+    radial-gradient(60% 48% at 86% 108%, rgba(96, 92, 230, 0.40), transparent 70%),
+    radial-gradient(45% 35% at 70% 0%, rgba(60, 160, 170, 0.10), transparent 70%),
+    var(--bg);
+}
 
 /* Glass surface: clear, neutral, soft edges, faint cursor glow */
 .glass {
