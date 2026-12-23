@@ -24,11 +24,11 @@ import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category 
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
   listFolders, createFolder, loadSharedChat, CONTINUE_KEY,
-  loadTone, saveTone, deleteLastAnswer, exportMyData, TONES, type Tone, deleteFolder, moveConversation, setSharing,
+  saveTone, loadProfileSettings, saveMemoryEnabled, listMemories, addMemory, deleteMemory, clearMemories, type Memory, deleteLastAnswer, exportMyData, TONES, type Tone, deleteFolder, moveConversation, setSharing,
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; image?: string; imageGone?: boolean; prompt?: string };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; memoryNote?: string; image?: string; imageGone?: boolean; prompt?: string };
 type Spot = "button" | "seat" | "corner";
 
 // A saved message: user messages may carry files.
@@ -78,6 +78,8 @@ export default function TaizuApp() {
   const [authReady, setAuthReady] = useState(() => supabase() === null);
   const [askSignIn, setAskSignIn] = useState(false);
   const [tone, setTone] = useState<Tone>("friendly");
+  const [memoryOn, setMemoryOn] = useState(true);
+  const [memories, setMemories] = useState<Memory[]>([]);
   const [files, setFiles] = useState<Attachment[]>([]);
   const [web, setWeb] = useState(false);
   const [section, setSection] = useState<"chat" | "code" | "image">("chat");
@@ -292,7 +294,8 @@ export default function TaizuApp() {
       try { token = sessionStorage.getItem(CONTINUE_KEY); } catch {}
       if (u) {
         warmUp();
-        loadTone(u.id).then(setTone).catch(() => {});
+        loadProfileSettings(u.id).then((p) => { setTone(p.tone); setMemoryOn(p.memoryOn); }).catch(() => {});
+        listMemories().then(setMemories).catch(() => {});
         let flagged = false;
         try { flagged = sessionStorage.getItem(START_FLAG) === "1"; sessionStorage.removeItem(START_FLAG); } catch {}
         if (token) {
@@ -347,30 +350,50 @@ export default function TaizuApp() {
   useEffect(() => {
     const t = thread.current;
     if (!t) return;
-    const leave = () => { stick.current = false; };
+    let leftAt = 0;
+    let lastTop = t.scrollTop;
+    let lastHeight = t.scrollHeight;
+    const leave = () => { stick.current = false; leftAt = performance.now(); };
     const onWheel = (e: WheelEvent) => { if (e.deltaY < 0) leave(); };
     const onKey = (e: KeyboardEvent) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) leave(); };
     const onScroll = () => {
       const gap = t.scrollHeight - t.scrollTop - t.clientHeight;
-      if (gap < 40) stick.current = true;
+      const top = t.scrollTop;
+      // Moving up (also by dragging the scrollbar) stops following. Only moving down to the end resumes it,
+      // and not right after an upward move: late scroll events would otherwise pull the reader back.
+      if (top < lastTop - 2 && t.scrollHeight >= lastHeight) leave();
+      else if (top > lastTop && gap < 40 && performance.now() - leftAt > 150) stick.current = true;
+      lastTop = top;
+      lastHeight = t.scrollHeight;
       setAwayFromEnd(gap > 160);
+    };
+    const onScrollEnd = () => {
+      if (t.scrollHeight - t.scrollTop - t.clientHeight < 4) stick.current = true;
     };
     t.addEventListener("wheel", onWheel, { passive: true });
     t.addEventListener("touchmove", leave, { passive: true });
     t.addEventListener("keydown", onKey);
     t.addEventListener("scroll", onScroll, { passive: true });
+    t.addEventListener("scrollend", onScrollEnd);
     return () => {
       t.removeEventListener("wheel", onWheel);
       t.removeEventListener("touchmove", leave);
       t.removeEventListener("keydown", onKey);
       t.removeEventListener("scroll", onScroll);
+      t.removeEventListener("scrollend", onScrollEnd);
     };
   }, [started]);
   // While an answer grows (it is revealed a little every frame), keep the end in view if following.
   useEffect(() => {
-    if (!busy) { if (stick.current) toEnd(); return; }
     let raf = 0;
-    const tick = () => { if (stick.current) toEnd(); raf = requestAnimationFrame(tick); };
+    let quietSince = performance.now();
+    // The model can finish before its text is fully revealed, so keep going until typing is really over.
+    const tick = () => {
+      if (stick.current) toEnd();
+      const now = performance.now();
+      if (busy || thread.current?.querySelector(".typing")) quietSince = now;
+      if (now - quietSince < 800) raf = requestAnimationFrame(tick);
+    };
     raf = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(raf);
   }, [busy, toEnd]);
@@ -530,7 +553,8 @@ export default function TaizuApp() {
       stopRef.current = () => ctrl.abort();
       const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
-        await streamChat({ messages: history, mode, safe, tone, web: useWeb, section }, (ev) => {
+        const remember = memoryOn && !temp;
+        await streamChat({ messages: history, mode, safe, tone, web: useWeb, section, memory: remember ? memories.map((x) => x.content) : [], memory_on: remember }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
           if (ev.type === "searching") patch({ searching: true });
           else if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false, noResults: !ev.sources.length }); }
@@ -543,7 +567,7 @@ export default function TaizuApp() {
           } else if (ev.type === "delta") {
             if (!reply) setMood("idle");
             reply += ev.text;
-            patch({ text: reply });
+            patch({ text: splitMemory(reply).text });
           } else if (ev.type === "error") {
             patch({ text: reply || ev.message, failed: !reply, searching: false });
           }
@@ -557,6 +581,14 @@ export default function TaizuApp() {
         }
       }
       patch({ streaming: false, searching: false });
+      const mem = splitMemory(reply);
+      reply = mem.text;
+      patch({ text: reply });
+      if (mem.fact && memoryOn && !temp) {
+        addMemory(mem.fact)
+          .then((m) => { setMemories((list) => [m, ...list]); patch({ memoryNote: m.content }); })
+          .catch(() => {});
+      }
       finish(reply, used, !reply, found);
       if (reply.length > 400 && wantsDocument(text)) openCanvas({ id, from: "taizu", text: reply });
       return;
@@ -1006,6 +1038,37 @@ export default function TaizuApp() {
               </div>
             </section>
             <section>
+              <div className="set-row">
+                <h3>Memory</h3>
+                <button
+                  role="switch"
+                  aria-checked={memoryOn}
+                  className={`switch ${memoryOn ? "on" : ""}`}
+                  onClick={() => {
+                    const on = !memoryOn;
+                    setMemoryOn(on);
+                    if (user) saveMemoryEnabled(user.id, on).catch(() => setNotice("Couldn't save the memory setting."));
+                  }}
+                ><span /></button>
+              </div>
+              <p>{memoryOn ? "TAIZU remembers useful things you share, like your name or how you like answers, to help you better in every chat. Temporary chats are never remembered." : "Memory is off. TAIZU won't use or save anything about you."}</p>
+              {memories.length > 0 ? (
+                <ul className="mem-list">
+                  {memories.map((m) => (
+                    <li key={m.id}>
+                      <span>{m.content}</span>
+                      <button onClick={() => deleteMemory(m.id).then(() => setMemories((l) => l.filter((x) => x.id !== m.id))).catch(() => setNotice("Couldn't delete that memory."))} aria-label={`Forget: ${m.content}`} title="Forget">×</button>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="empty">Nothing remembered yet.</p>
+              )}
+              {memories.length > 0 && (
+                <button className="text-btn danger" onClick={() => clearMemories().then(() => setMemories([])).catch(() => setNotice("Couldn't delete your memories."))}>Forget everything</button>
+              )}
+            </section>
+            <section>
               <h3>Privacy</h3>
               <p>Your chats are never sold. Turn on Safe mode (shield in the chat bar) to use only models whose providers don&apos;t keep chats or train on them. Use Temporary chat for anything you don&apos;t want saved.</p>
               <button className="btn" onClick={downloadData}>Download my data</button>
@@ -1203,6 +1266,11 @@ export default function TaizuApp() {
                     {m.imageGone && <div className="gen-gone">This picture isn&apos;t kept on TAIZU&apos;s servers, for your privacy. Use ↻ to make it again.</div>}
                     {m.searching && !m.text && <div className="searching"><IconGlobe />Searching the web…</div>}
                     {m.failed ? <div className="failed">{m.text}</div> : <SmoothAnswer key={m.id} text={linkCitations(m.text, m.sources)} live={!!m.streaming} />}
+                    {m.memoryNote && !m.streaming && (
+                      <button className="mem-note" onClick={() => setSettingsOpen(true)} title="See or delete in Settings">
+                        <span aria-hidden="true">✓</span> Memory updated · {m.memoryNote}
+                      </button>
+                    )}
                     {m.noResults && !m.streaming && <div className="no-results"><IconGlobe />Web search found no results this time.</div>}
                     {!!m.sources?.length && !m.streaming && (
                       <div className="sources" aria-label="Sources">
@@ -1407,4 +1475,13 @@ function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
       <Markdown text={behind ? text.slice(0, shown) : text} />
     </div>
   );
+}
+
+// TAIZU marks something to remember as <memory>…</memory> at the end of an answer. Never shown in the chat.
+function splitMemory(raw: string): { text: string; fact?: string } {
+  const m = /<memory>([\s\S]*?)<\/memory>/i.exec(raw);
+  let text = raw.replace(/<memory>[\s\S]*?<\/memory>/gi, "");
+  text = text.replace(/<(m(e(m(o(r(y(>[\s\S]*)?)?)?)?)?)?)?$/i, "");
+  const fact = m?.[1]?.trim().replace(/\s+/g, " ").slice(0, 300);
+  return { text: text.trimEnd(), fact: fact || undefined };
 }

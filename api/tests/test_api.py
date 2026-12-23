@@ -102,3 +102,9 @@ def test_pick_image_handles_rest_envelope():
     from app.images import _pick_image
     r = httpx.Response(200, json={"result": {"image": "AAAA"}, "success": True})
     assert _pick_image(r) == "data:image/jpeg;base64,AAAA"
+
+
+def test_memory_guide_lists_items_and_rules():
+    from app.main import memory_guide
+    g = memory_guide(["Likes short answers"])
+    assert "- Likes short answers" in g and "<memory>" in g
