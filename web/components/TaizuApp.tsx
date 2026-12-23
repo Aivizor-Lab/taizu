@@ -77,6 +77,8 @@ export default function TaizuApp() {
   const [web, setWeb] = useState(false);
   const [section, setSection] = useState<"chat" | "code" | "image">("chat");
   const [imgSize, setImgSize] = useState<ImageSize>("square");
+  // Zu dresses for the section: a developer in Code, an artist in Image.
+  const homeRole: ZuRole = section === "code" ? "developer" : section === "image" ? "artist" : "host";
   // Desktop sidebar: width can be dragged (remembered on this device) and the sidebar can be hidden.
   const [sideW, setSideW] = useState(() => {
     try { const v = Number(localStorage.getItem(SIDE_KEY)); return v >= SIDE_MIN && v <= SIDE_MAX ? v : SIDE_DEFAULT; } catch { return SIDE_DEFAULT; }
@@ -461,7 +463,7 @@ export default function TaizuApp() {
           .catch(() => setNotice("TAIZU's reply couldn't be saved."));
       }
       setBusy(false);
-      setTimeout(() => { setMood("idle"); setRole("host"); }, 1800);
+      setTimeout(() => { setMood("idle"); setRole(homeRole); }, 1800);
     };
 
     // Real answers from the Smart Router.
@@ -584,7 +586,7 @@ export default function TaizuApp() {
       setMood("failed");
     }
     setBusy(false);
-    setTimeout(() => { setMood("idle"); setRole("host"); }, 1800);
+    setTimeout(() => { setMood("idle"); setRole(homeRole); }, 1800);
   };
 
   const downloadImage = (m: Msg) => {
@@ -864,7 +866,10 @@ export default function TaizuApp() {
 
   return (
     <>
-      <div className="bg" />
+      <div className="bg" data-section={started ? section : "chat"} aria-hidden="true">
+        <i className="bg-code" />
+        <i className="bg-image" />
+      </div>
 
       <section className={`landing ${logoDocked ? "gone" : ""}`} aria-hidden={started}>
         <div className="hero">
@@ -991,9 +996,9 @@ export default function TaizuApp() {
           </label>
           <div className="grow">
             <div className="list">
-              <button className={`item ${section === "chat" ? "on-soft" : ""}`} aria-pressed={section === "chat"} onClick={() => { setSection("chat"); newChat(); }}><IconChat /><span>Chat</span></button>
-              <button className={`item ${section === "code" ? "on-soft" : ""}`} aria-pressed={section === "code"} onClick={() => { setSection("code"); newChat(); }}><IconCode /><span>Code</span></button>
-              <button className={`item ${section === "image" ? "on-soft" : ""}`} aria-pressed={section === "image"} onClick={() => { setSection("image"); newChat(); }}><IconImage /><span>Image</span></button>
+              <button className={`item ${section === "chat" ? "on-soft" : ""}`} aria-pressed={section === "chat"} onClick={() => { setSection("chat"); setRole("host"); newChat(); }}><IconChat /><span>Chat</span></button>
+              <button className={`item ${section === "code" ? "on-soft" : ""}`} aria-pressed={section === "code"} onClick={() => { setSection("code"); setRole("developer"); newChat(); }}><IconCode /><span>Code</span></button>
+              <button className={`item ${section === "image" ? "on-soft" : ""}`} aria-pressed={section === "image"} onClick={() => { setSection("image"); setRole("artist"); newChat(); }}><IconImage /><span>Image</span></button>
             </div>
             {user && (
               <>
