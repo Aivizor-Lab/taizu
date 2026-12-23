@@ -141,7 +141,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .main .menu { display: none; }
 .scrim { display: none; }
 .thread {
-  flex: 1; overflow: auto; padding: 64px max(clamp(8px, 4vw, 64px), calc((100% - 880px) / 2)) 150px; display: flex; flex-direction: column; gap: 18px;
+  flex: 1; overflow: auto; padding: 64px max(clamp(8px, 4vw, 64px), calc((100% - 880px) / 2)) 196px; display: flex; flex-direction: column; gap: 18px;
   /* Scroll edge: like iOS, text fades as it slides under the floating chat bar */
   -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 56px, #000 calc(100% - 150px), transparent calc(100% - 70px));
   mask-image: linear-gradient(to bottom, transparent 0, #000 56px, #000 calc(100% - 150px), transparent calc(100% - 70px));
@@ -409,7 +409,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .preview header button:focus-visible { outline: 2px solid #fff; }
 .preview iframe { flex: 1; width: 100%; border: 0; background: #fff; }
 @keyframes previewIn { from { opacity: 0; transform: translateX(24px); } to { opacity: 1; transform: none; } }
-@media (min-width: 761px) {
+@media (min-width: 1101px) {
   body.previewing .app { padding-right: calc(min(42vw, 760px) + 12px); }
   body.previewing .bar .seg { display: none; }
 }
@@ -525,7 +525,24 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .delete-box .btn.del { color: #ff8a93; }
 .delete-box .btn:disabled { opacity: 0.45; cursor: default; }
 
+
+.crash { position: fixed; inset: 0; z-index: 1; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 20px; text-align: center; }
+.crash h1 { margin: 0; font-size: 30px; font-weight: 700; }
+.crash p { margin: 0; color: var(--quiet); }
+/* Mode menu above the model button */
+.mode-menu { display: grid; gap: 4px; padding: 6px; border-radius: 18px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); }
+.mode-menu button { all: unset; cursor: pointer; padding: 9px 12px; border-radius: 12px; }
+.mode-menu button:hover { background: rgba(255, 255, 255, 0.06); }
+.mode-menu button.on { background: rgba(255, 255, 255, 0.09); box-shadow: 0 0 18px rgba(255, 255, 255, 0.1); }
+.mode-menu button:focus-visible, .md pre:focus-visible, .md-table:focus-visible, .canvas-scroll:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.mode-menu b { display: block; font-size: 14px; font-weight: 600; }
+.mode-menu small { display: block; font-size: 12px; line-height: 1.35; color: var(--quiet); }
+/* Too narrow for chat and a document side by side: the panel takes the whole screen */
+@media (max-width: 1100px) { .preview { inset: 12px; width: auto; } }
+
 @media (max-width: 760px) {
+  .search input, .folder-new input { font-size: 16px; }
+  .bar.image-mode .mic, .bar.image-mode .safe-toggle { display: none; }
   .canvas-scroll { padding: 10px; }
   .paper { padding: 26px 20px; }
   .canvas header b { max-width: 28%; }

@@ -28,7 +28,7 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
           {copied ? "Copied" : "Copy"}
         </button>
       </div>
-      <pre>{children}</pre>
+      <pre tabIndex={0}>{children}</pre>
     </div>
   );
 }
@@ -43,7 +43,7 @@ const components: Components = {
       </a>
     );
   },
-  table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
+  table: ({ children }) => <div className="md-table" tabIndex={0} role="region" aria-label="Table"><table>{children}</table></div>,
 };
 
 function Markdown({ text }: { text: string }) {

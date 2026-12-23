@@ -73,12 +73,24 @@ export async function createConversation(title: string, folderId: string | null 
 export async function saveMessage(
   conversationId: string,
   m: { role: "user" | "assistant"; content: string; model?: string; category?: string; mode?: string },
-): Promise<void> {
+): Promise<string> {
   const sb = supabase();
-  if (!sb) return;
+  if (!sb) throw new Error("Not connected");
+  const id = crypto.randomUUID();
   const content = await lock(await me(sb), chatScope(conversationId), m.content);
-  const { error } = await sb.from("messages").insert({ conversation_id: conversationId, ...m, content });
+  const { error } = await sb.from("messages").insert({ id, conversation_id: conversationId, ...m, content });
   if (error) throw error;
+  return id;
+}
+
+// Saves an answer the user edited in the Canvas.
+export async function updateMessage(conversationId: string, id: string, content: string): Promise<void> {
+  const sb = supabase();
+  if (!sb) throw new Error("Not connected");
+  const { data, error } = await sb.from("messages")
+    .update({ content: await lock(await me(sb), chatScope(conversationId), content) }).eq("id", id).select("id");
+  if (error) throw error;
+  if (!data?.length) throw new Error("not-found");
 }
 
 export async function deleteConversation(id: string): Promise<void> {
