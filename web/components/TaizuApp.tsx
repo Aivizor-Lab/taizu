@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
@@ -25,7 +26,7 @@ import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category 
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
   listFolders, createFolder, loadSharedChat, CONTINUE_KEY,
-  saveTone, loadProfileSettings, saveMemoryEnabled, listMemories, addMemory, deleteMemory, clearMemories, type Memory, deleteLastAnswer, exportMyData, TONES, type Tone, deleteFolder, moveConversation, setSharing,
+  saveTone, loadProfileSettings, saveMemoryEnabled, listMemories, addMemory, deleteMemory, clearMemories, type Memory, deleteLastAnswer, exportMyData, deleteMyAccount, TONES, type Tone, deleteFolder, moveConversation, setSharing,
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
@@ -98,6 +99,8 @@ export default function TaizuApp() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [temp, setTemp] = useState(false); // temporary chat: never saved
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [deleteText, setDeleteText] = useState<string | null>(null); // null: the delete box is closed
+  const [deleting, setDeleting] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -429,13 +432,26 @@ export default function TaizuApp() {
     location.reload();
   };
 
+  const removeAccount = async () => {
+    setDeleting(true);
+    try {
+      await deleteMyAccount();
+      location.replace("/");
+    } catch {
+      setDeleting(false);
+      setSettingsOpen(false);
+      setDeleteText(null);
+      setNotice("Your account couldn't be deleted. Nothing was removed. Please try again.");
+    }
+  };
+
   const toggleSafe = () => {
     const on = !safe;
     if (on) setWeb(false);
     try { localStorage.setItem(SAFE_KEY, on ? "1" : "0"); } catch {}
     window.dispatchEvent(new Event(SAFE_EVENT));
     setNotice(on
-      ? "Safe mode is on. TAIZU only uses models whose providers don't keep your chats or train on them. Answers may be a little slower."
+      ? "Safe mode is on. TAIZU only uses AI providers whose terms say they don't train on your chats. Answers may be a little slower."
       : "Safe mode is off. TAIZU uses the best available model for each question.");
     if (on) { setModelFade(true); setTimeout(() => { setModel(SAFE_PREVIEW_MODEL); setModelFade(false); }, 250); }
     else showModel("chat");
@@ -963,6 +979,7 @@ export default function TaizuApp() {
       <section className={`landing ${logoDocked ? "gone" : ""}`} aria-hidden={started}>
         <div className="hero">
           <Logo ref={bigLogo} className="big-logo" aria-label="TAIZU" />
+          <h1 className="sr-only">TAIZU AI, the assistant by AIVIZOR</h1>
           <p style={{ opacity: started ? 0 : 1, transition: "opacity .3s" }}>One assistant. The right AI model for every question.</p>
           <button
             ref={tryBtn}
@@ -974,6 +991,9 @@ export default function TaizuApp() {
             Try TAIZU AI
           </button>
         </div>
+        <nav className="land-nav" aria-label="About TAIZU">
+          <Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link>
+        </nav>
       </section>
 
       {askSignIn && (
@@ -991,7 +1011,7 @@ export default function TaizuApp() {
               </svg>
               Continue with Google
             </button>
-            <p className="age-note">TAIZU is for adults. By continuing, you confirm you are 18 or older.</p>
+            <p className="age-note">By continuing, you confirm you are 18 or older and agree to the <Link href="/terms" target="_blank">Terms</Link> and <Link href="/privacy" target="_blank">Privacy Policy</Link>.</p>
             <button className="text-btn" onClick={() => setAskSignIn(false)}>Not now</button>
           </div>
         </div>
@@ -1072,10 +1092,32 @@ export default function TaizuApp() {
             </section>
             <section>
               <h3>Privacy</h3>
-              <p>Your chats are never sold. Turn on Safe mode (shield in the chat bar) to use only models whose providers don&apos;t keep chats or train on them. Use Temporary chat for anything you don&apos;t want saved.</p>
+              <p>Your chats are never sold. In normal mode, some AI providers may use messages to improve their products. Safe mode (the shield in the chat bar) uses only providers whose terms say they don&apos;t train on them. Temporary chats are not saved. <Link href="/privacy" target="_blank">Privacy Policy</Link></p>
               <button className="btn" onClick={downloadData}>Download my data</button>
             </section>
-            <button className="text-btn" onClick={() => setSettingsOpen(false)}>Done</button>
+            {user && (
+              <section>
+                <h3>Delete account</h3>
+                {deleteText === null ? (
+                  <>
+                    <p>Removes your account and everything in it.</p>
+                    <button className="text-btn danger" onClick={() => setDeleteText("")}>Delete my account</button>
+                  </>
+                ) : (
+                  <form className="delete-box" onSubmit={(e) => { e.preventDefault(); if (deleteText.trim().toUpperCase() === "DELETE" && !deleting) removeAccount(); }}>
+                    <p>This deletes your chats, folders, memories and share links for good. It can&apos;t be undone, so download your data first if you want to keep it.</p>
+                    <label>Type DELETE to confirm
+                      <input autoFocus value={deleteText} onChange={(e) => setDeleteText(e.target.value)} autoComplete="off" />
+                    </label>
+                    <div>
+                      <button type="button" className="btn" disabled={deleting} onClick={() => setDeleteText(null)}>Keep my account</button>
+                      <button type="submit" className="btn del" disabled={deleting || deleteText.trim().toUpperCase() !== "DELETE"}>{deleting ? "Deleting…" : "Delete for good"}</button>
+                    </div>
+                  </form>
+                )}
+              </section>
+            )}
+            <button className="text-btn" onClick={() => { setSettingsOpen(false); setDeleteText(null); }}>Done</button>
           </div>
         </div>
       )}
@@ -1421,7 +1463,7 @@ export default function TaizuApp() {
           </g>
         </svg>
       </button>
-      <div className="tag">{API_URL && user ? (safe ? "Safe mode · not kept, not used for training" : "TAIZU can make mistakes. Check important info.") : "Preview · replies are samples"}</div>
+      <div className="tag" hidden={!started}>{API_URL && user ? (safe ? "Safe mode · not used for AI training" : "TAIZU can make mistakes. Check important info.") : "Preview · replies are samples"}</div>
     </>
   );
 }

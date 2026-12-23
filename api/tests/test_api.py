@@ -108,3 +108,9 @@ def test_memory_guide_lists_items_and_rules():
     from app.main import memory_guide
     g = memory_guide(["Likes short answers"])
     assert "- Likes short answers" in g and "<memory>" in g
+
+
+def test_search_words_leave_out_attached_files():
+    from app.main import search_words
+    assert search_words('latest price?\n\n[File: secret.pdf]\n"""\nprivate text\n"""') == "latest price?"
+    assert search_words("news today") == "news today"

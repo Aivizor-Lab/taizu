@@ -61,3 +61,9 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 - **Safe mode**: only models marked `"privacy": "safe"` can ever answer, even as a fallback. A model is marked safe only when its provider's official terms say it does not keep user content or train on it (Cloudflare Workers AI, Groq). On OpenRouter, Safe mode requests also send `data_collection: deny` and `zdr: true`.
 - The backend never logs chat text (`--no-access-log`, no body logging).
 - Local test without keys: `TAIZU_FAKE_PROVIDERS=1 uvicorn app.main:app --port 8765`.
+
+## Public pages, privacy and SEO
+
+- Pages: `/about`, `/privacy`, `/terms`. When providers or stored data change, update `web/app/privacy/page.tsx` too.
+- Vercel settings (optional): `NEXT_PUBLIC_SITE_URL` (after buying a domain) and `NEXT_PUBLIC_CONTACT_EMAIL` (shown on Privacy and Terms). With a new domain, also add it to `ALLOWED_ORIGINS` in Render and to the redirect URLs in Supabase.
+- Account deletion and the profile lock-down need `supabase/migrations/0004_account_privacy.sql`.
