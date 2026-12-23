@@ -100,6 +100,14 @@ def route_preview(text: str) -> dict:
     return {"category": detect_category(text)}
 
 
+CODE_GUIDE = (
+    "\nYou are in TAIZU's Code section. When the user wants a web page, app, game, tool, chart or any UI, reply with ONE complete, "
+    "self-contained HTML file in a single ```html code block (CSS in <style>, JS in <script>, no local files; well-known CDNs are fine), "
+    "so it runs in TAIZU's live preview. Make it look polished and work on phones. Then explain briefly what you built and how to change it. "
+    "For other languages, give complete runnable code with short run steps."
+)
+
+
 def _clean(m: Msg, keep_images: bool) -> dict:
     """Plain dict for the model. Only the newest message keeps its images; older ones become a short note."""
     if isinstance(m.content, str):
@@ -130,6 +138,10 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> 
     if isinstance(last, list):
         n = sum(1 for p in last if p["type"] == "image_url")
         text = f"I can see {n} image(s). This is a test answer from {model}."
+    elif any("Code section" in m["content"] for m in messages if m["role"] == "system"):
+        text = ("Here is a counter app:\n\n```html\n<!doctype html><html><body style=\"font-family:sans-serif;display:grid;place-items:center;height:100vh;background:#111;color:#fff\">"
+                "<button id=b style=\"font-size:32px;padding:20px 40px\">Clicks: 0</button><script>let n=0;b.onclick=()=>b.textContent='Clicks: '+(++n);"
+                "try{localStorage.x=1;document.title='storage-ok'}catch(e){document.title='storage-blocked'}</script></body></html>\n```\n\nTap the button to count.")
     elif any("searched the web" in m["content"] for m in messages if m["role"] == "system"):
         text = "Here is what I found today [1], and more here [2]."
     elif "markdown" in last:
@@ -171,6 +183,8 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
             results = await (_fake_search(last_text) if config.FAKE_PROVIDERS else search.search(last_text))
             yield f"data: {json.dumps({'type': 'sources', 'sources': [{'title': r['title'], 'url': r['url']} for r in results]})}\n\n"
             extra = search.context(results) if results else search.NO_RESULTS
+        if body.section == "code":
+            extra += CODE_GUIDE
         async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, extra_system=extra, **kwargs):
             yield f"data: {json.dumps(ev)}\n\n"
 
