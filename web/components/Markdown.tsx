@@ -27,7 +27,14 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
 
 const components: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
-  a: ({ href, children }) => <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>,
+  a: ({ href, children }) => {
+    const n = /^\[(\d{1,2})\]$/.exec(String(Array.isArray(children) ? children.join("") : children));
+    return (
+      <a href={href} target="_blank" rel="noopener noreferrer nofollow" className={n ? "cite" : undefined} aria-label={n ? `Source ${n[1]}` : undefined}>
+        {n ? n[1] : children}
+      </a>
+    );
+  },
   table: ({ children }) => <div className="md-table"><table>{children}</table></div>,
 };
 
