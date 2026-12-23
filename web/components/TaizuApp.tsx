@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
+import Preview from "./Preview";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
 import { splitSources, withSources, linkCitations, domain, needsFreshFacts, type Source } from "@/lib/sources";
 import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
@@ -70,6 +71,7 @@ export default function TaizuApp() {
   const [tone, setTone] = useState<Tone>("friendly");
   const [files, setFiles] = useState<Attachment[]>([]);
   const [web, setWeb] = useState(false);
+  const [section, setSection] = useState<"chat" | "code">("chat");
   const [reading, setReading] = useState(false);
   const [dropping, setDropping] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -405,7 +407,7 @@ export default function TaizuApp() {
   const ask = async (text: string, again: boolean, attached: Attachment[] = []) => {
     setBusy(true);
     const hasImage = attached.some((f) => f.kind === "image");
-    const cat: Category = hasImage ? "research" : detectCategory(text);
+    const cat: Category = hasImage ? "research" : section === "code" ? "code" : detectCategory(text);
     const m = safe ? SAFE_PREVIEW_MODEL : showModel(cat);
     const mode = fast ? "fast" : "best";
     setRole(ZU_ROLE[cat]);
@@ -469,7 +471,7 @@ export default function TaizuApp() {
       stopRef.current = () => ctrl.abort();
       const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
-        await streamChat({ messages: history, mode, safe, tone, web: useWeb }, (ev) => {
+        await streamChat({ messages: history, mode, safe, tone, web: useWeb, section }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
           if (ev.type === "searching") patch({ searching: true });
           else if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false, noResults: !ev.sources.length }); }
@@ -822,6 +824,8 @@ export default function TaizuApp() {
         </div>
       )}
 
+      <Preview />
+
       {settingsOpen && (
         <div className="signin-wrap" onClick={() => setSettingsOpen(false)}>
           <div className="signin settings" role="dialog" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
@@ -869,8 +873,8 @@ export default function TaizuApp() {
           </label>
           <div className="grow">
             <div className="list">
-              <div className="item on-soft"><IconChat /><span>Chat</span></div>
-              <div className="item dim" title="Coming in Phase 4"><IconCode /><span>Code</span><em>soon</em></div>
+              <button className={`item ${section === "chat" ? "on-soft" : ""}`} aria-pressed={section === "chat"} onClick={() => { setSection("chat"); newChat(); }}><IconChat /><span>Chat</span></button>
+              <button className={`item ${section === "code" ? "on-soft" : ""}`} aria-pressed={section === "code"} onClick={() => { setSection("code"); newChat(); }}><IconCode /><span>Code</span></button>
               <div className="item dim" title="Coming in Phase 4"><IconImage /><span>Image</span><em>soon</em></div>
             </div>
             {user && (
@@ -996,8 +1000,8 @@ export default function TaizuApp() {
           <div className="thread" ref={thread}>
             {messages.length === 0 ? (
               <div className="hello">
-                <h1>{temp ? "Temporary chat" : user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
-                <div>{temp ? "This chat won't be saved or shown in your history. It's gone when you leave." : "Ask anything, in any language."}</div>
+                <h1>{temp ? "Temporary chat" : section === "code" ? "What do you want to build?" : user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
+                <div>{temp ? "This chat won't be saved or shown in your history. It's gone when you leave." : section === "code" ? "Describe an app, game or page. TAIZU writes it and you can run it right here." : "Ask anything, in any language."}</div>
               </div>
             ) : (
               messages.map((m) =>

@@ -4,15 +4,23 @@ import { memo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 
+export const PREVIEW_EVENT = "taizu-preview";
+
 // Renders TAIZU's answers. Raw HTML in answers is never rendered (safe by default).
 function CodeBlock({ children }: { children: React.ReactNode }) {
   const [copied, setCopied] = useState(false);
   const text = String((children as { props?: { children?: unknown } })?.props?.children ?? "").replace(/\n$/, "");
   const lang = /language-(\w+)/.exec(String((children as { props?: { className?: string } })?.props?.className ?? ""))?.[1];
+  const previewable = lang === "html" || lang === "svg" || /^\s*(<!doctype html|<html|<svg)/i.test(text);
   return (
     <div className="md-code">
       <div className="md-code-top">
         <span>{lang ?? "code"}</span>
+        {previewable && (
+          <button type="button" className="run" onClick={() => window.dispatchEvent(new CustomEvent(PREVIEW_EVENT, { detail: text }))}>
+            ▶ Preview
+          </button>
+        )}
         <button
           type="button"
           onClick={() => navigator.clipboard?.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); }).catch(() => {})}
