@@ -22,7 +22,7 @@ import time
 from app.providers.openai_compat import has_key
 from app.router import smart
 from app.router.smart import route
-from app import images, search
+from app import images, keys, search
 
 app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
 
@@ -86,7 +86,7 @@ def status() -> dict:
     """Which models are ready. Shows only whether a key is set and the last error code, never keys or chat text."""
     now = time.monotonic()
     url = config.SUPABASE_URL
-    return {"images": images.available(), "image_problem": images.last_problem["image"],
+    return {"encryption": keys.state(), "images": images.available(), "image_problem": images.last_problem["image"],
             "web_search": search.available(), "web_search_problem": search.last_problem["search"], "sign_in": {
         "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
         "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
@@ -101,6 +101,15 @@ def status() -> dict:
 class ImageIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
     size: Literal["square", "portrait", "landscape"] = "square"
+
+
+@app.get("/key")
+async def my_key(user_id: str = Depends(current_user)) -> dict:
+    """The signed-in user's own key for their saved chats. {"key": null} when encryption isn't set up."""
+    try:
+        return keys.user_key(user_id)
+    except ValueError:
+        raise HTTPException(503, "Encryption isn't set up correctly.") from None
 
 
 @app.post("/image")

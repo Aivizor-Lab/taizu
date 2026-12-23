@@ -13,6 +13,9 @@ services:
         value: production
       - key: ALLOWED_ORIGINS
         value: https://taizu-six.vercel.app
+      # Render makes this once and keeps it. Save a copy: without it, saved chats can't be opened.
+      - key: ENCRYPTION_KEY
+        generateValue: true
       - key: SUPABASE_URL
         sync: false
       - key: SUPABASE_ANON_KEY

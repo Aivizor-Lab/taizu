@@ -13,13 +13,13 @@ import { splitSources, linkCitations } from "@/lib/sources";
 export default function SharedChat() {
   const { token } = useParams<{ token: string }>();
   const [rows, setRows] = useState<SharedRow[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"" | "load" | "key">("");
 
   useEffect(() => {
     let live = true;
-    loadSharedChat(token)
+    loadSharedChat(token + window.location.hash)
       .then((r) => { if (live) setRows(r); })
-      .catch(() => { if (live) setFailed(true); });
+      .catch((e) => { if (live) setFailed(e instanceof Error && e.message === "no-share-key" ? "key" : "load"); });
     return () => { live = false; };
   }, [token]);
 
@@ -34,7 +34,9 @@ export default function SharedChat() {
         <Link href="/" className="btn">Try TAIZU AI</Link>
       </header>
       <main className="share-body">
-        {failed ? (
+        {failed === "key" ? (
+          <p className="share-note">This link is incomplete or out of date. Ask the person who shared it to copy the link again from TAIZU.</p>
+        ) : failed ? (
           <p className="share-note">This chat couldn&apos;t be loaded. Check your connection and try again.</p>
         ) : rows === null ? (
           <p className="share-note">Loading…</p>
@@ -63,7 +65,7 @@ export default function SharedChat() {
               <Link
                 href="/"
                 className="btn glass"
-                onClick={() => { try { sessionStorage.setItem(CONTINUE_KEY, token); } catch {} }}
+                onClick={() => { try { sessionStorage.setItem(CONTINUE_KEY, token + window.location.hash); } catch {} }}
               >
                 Continue this chat
               </Link>
