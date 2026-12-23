@@ -339,9 +339,65 @@ export default function TaizuApp() {
     return () => removeEventListener("keydown", onKey);
   }, []);
 
+  // Follow new text only while the reader is at the bottom. Scrolling up stops following;
+  // coming back to the bottom (or the ↓ button) starts it again.
+  const stick = useRef(true);
+  const [awayFromEnd, setAwayFromEnd] = useState(false);
+  const toEnd = useCallback((smooth = false) => {
+    const t = thread.current;
+    if (t) t.scrollTo({ top: t.scrollHeight, behavior: smooth ? "smooth" : "instant" });
+  }, []);
   useEffect(() => {
-    thread.current?.scrollTo({ top: thread.current.scrollHeight });
-  }, [messages]);
+    const t = thread.current;
+    if (!t) return;
+    let leftAt = 0;
+    let lastTop = t.scrollTop;
+    let lastHeight = t.scrollHeight;
+    const leave = () => { stick.current = false; leftAt = performance.now(); };
+    const onWheel = (e: WheelEvent) => { if (e.deltaY < 0) leave(); };
+    const onKey = (e: KeyboardEvent) => { if (["ArrowUp", "PageUp", "Home"].includes(e.key)) leave(); };
+    const onScroll = () => {
+      const gap = t.scrollHeight - t.scrollTop - t.clientHeight;
+      const top = t.scrollTop;
+      // Moving up (also by dragging the scrollbar) stops following. Only moving down to the end resumes it,
+      // and not right after an upward move: late scroll events would otherwise pull the reader back.
+      if (top < lastTop - 2 && t.scrollHeight >= lastHeight) leave();
+      else if (top > lastTop && gap < 40 && performance.now() - leftAt > 150) stick.current = true;
+      lastTop = top;
+      lastHeight = t.scrollHeight;
+      setAwayFromEnd(gap > 160);
+    };
+    const onScrollEnd = () => {
+      if (t.scrollHeight - t.scrollTop - t.clientHeight < 4) stick.current = true;
+    };
+    t.addEventListener("wheel", onWheel, { passive: true });
+    t.addEventListener("touchmove", leave, { passive: true });
+    t.addEventListener("keydown", onKey);
+    t.addEventListener("scroll", onScroll, { passive: true });
+    t.addEventListener("scrollend", onScrollEnd);
+    return () => {
+      t.removeEventListener("wheel", onWheel);
+      t.removeEventListener("touchmove", leave);
+      t.removeEventListener("keydown", onKey);
+      t.removeEventListener("scroll", onScroll);
+      t.removeEventListener("scrollend", onScrollEnd);
+    };
+  }, [started]);
+  // While an answer grows (it is revealed a little every frame), keep the end in view if following.
+  useEffect(() => {
+    let raf = 0;
+    let quietSince = performance.now();
+    // The model can finish before its text is fully revealed, so keep going until typing is really over.
+    const tick = () => {
+      if (stick.current) toEnd();
+      const now = performance.now();
+      if (busy || thread.current?.querySelector(".typing")) quietSince = now;
+      if (now - quietSince < 800) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [busy, toEnd]);
+  useEffect(() => { if (stick.current) toEnd(); }, [messages, toEnd]);
 
   const showModel = (cat: Category, isFast = fast) => {
     const m = isFast ? PREVIEW_MODELS[cat].fast : PREVIEW_MODELS[cat].best;
@@ -398,6 +454,8 @@ export default function TaizuApp() {
     if (!text && !files.length) return;
     stopListen.current?.();
     setInput("");
+    stick.current = true;
+    requestAnimationFrame(() => toEnd(true));
     const sent = files;
     setFiles([]);
     requestAnimationFrame(() => { moveZu("seat", true); placePaws(); });
@@ -1256,6 +1314,11 @@ export default function TaizuApp() {
               <button className="text-btn" onClick={() => setNotice("")}>OK</button>
             </div>
           )}
+          {awayFromEnd && (
+            <button className="to-end glass" onClick={() => { stick.current = true; toEnd(true); }} aria-label="Go to the latest message">
+              <svg viewBox="0 0 24 24" className="i" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+            </button>
+          )}
           <form className={`bar glass ${files.length || reading ? "has-files" : ""} ${section === "image" ? "image-mode" : ""}`} ref={bar} onSubmit={send}>
             {(files.length > 0 || reading) && (
               <div className="tray">
@@ -1406,11 +1469,11 @@ function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
     return () => cancelAnimationFrame(raf);
   }, [behind]);
   const typing = live || behind;
+  if (live && !text) return <div className="wait-dots" aria-label="TAIZU is writing"><i /><i /><i /></div>;
   return (
-    <>
+    <div className={typing ? "typing" : "typed"}>
       <Markdown text={behind ? text.slice(0, shown) : text} />
-      {typing && <span className="cursor" />}
-    </>
+    </div>
   );
 }
 
