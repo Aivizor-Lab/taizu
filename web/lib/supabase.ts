@@ -162,10 +162,60 @@ export async function deleteLastAnswer(conversationId: string): Promise<void> {
 export async function exportMyData(): Promise<unknown> {
   const sb = supabase();
   if (!sb) return {};
-  const [folders, conversations, messages] = await Promise.all([
+  const [folders, conversations, messages, memories] = await Promise.all([
     sb.from("folders").select("id, name, created_at"),
     sb.from("conversations").select("id, title, folder_id, section, created_at, updated_at"),
     sb.from("messages").select("conversation_id, role, content, model, created_at").order("created_at"),
+    sb.from("memories").select("content, created_at").order("created_at"),
   ]);
-  return { exported_at: new Date().toISOString(), folders: folders.data ?? [], conversations: conversations.data ?? [], messages: messages.data ?? [] };
+  return { exported_at: new Date().toISOString(), memories: memories.data ?? [], folders: folders.data ?? [], conversations: conversations.data ?? [], messages: messages.data ?? [] };
+}
+
+export type Memory = { id: string; content: string; created_at: string };
+
+export async function loadProfileSettings(userId: string): Promise<{ tone: Tone; memoryOn: boolean }> {
+  const sb = supabase();
+  if (!sb) return { tone: "friendly", memoryOn: true };
+  const { data } = await sb.from("profiles").select("tone, memory_enabled").eq("id", userId).maybeSingle();
+  return {
+    tone: (TONES as readonly string[]).includes(data?.tone) ? (data!.tone as Tone) : "friendly",
+    memoryOn: data?.memory_enabled ?? true,
+  };
+}
+
+export async function saveMemoryEnabled(userId: string, on: boolean): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { error } = await sb.from("profiles").update({ memory_enabled: on }).eq("id", userId);
+  if (error) throw error;
+}
+
+export async function listMemories(): Promise<Memory[]> {
+  const sb = supabase();
+  if (!sb) return [];
+  const { data, error } = await sb.from("memories").select("id, content, created_at").order("created_at", { ascending: false }).limit(60);
+  if (error) throw error;
+  return data ?? [];
+}
+
+export async function addMemory(content: string): Promise<Memory> {
+  const sb = supabase();
+  if (!sb) throw new Error("offline");
+  const { data, error } = await sb.from("memories").insert({ content: content.slice(0, 300) }).select("id, content, created_at").single();
+  if (error) throw error;
+  return data;
+}
+
+export async function deleteMemory(id: string): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { error } = await sb.from("memories").delete().eq("id", id);
+  if (error) throw error;
+}
+
+export async function clearMemories(): Promise<void> {
+  const sb = supabase();
+  if (!sb) return;
+  const { error } = await sb.from("memories").delete().not("id", "is", null);
+  if (error) throw error;
 }

@@ -464,6 +464,25 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .paper .md hr { border-top-color: #ddd; }
 .canvas-edit { flex: 1; width: 100%; resize: none; border: 0; outline: none; padding: 22px 26px; background: rgba(0, 0, 0, 0.3); color: var(--ink); font: 14px/1.7 ui-monospace, SFMono-Regular, Menlo, monospace; }
 
+
+/* Memory */
+.mem-note { all: unset; cursor: pointer; display: inline-flex; gap: 6px; align-items: center; margin-top: 8px; padding: 5px 11px; border-radius: 999px; font-size: 12.5px; color: #d4d4d8; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mem-note:hover { background: rgba(255, 255, 255, 0.09); }
+.mem-note:focus-visible { outline: 2px solid #fff; }
+.set-row { display: flex; align-items: center; justify-content: space-between; }
+.switch { all: unset; cursor: pointer; position: relative; width: 44px; height: 26px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); transition: background 0.2s; }
+.switch span { position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform 0.2s; }
+.switch.on { background: #f4f4f5; box-shadow: 0 0 14px rgba(255, 255, 255, 0.2); }
+.switch.on span { transform: translateX(18px); background: #111; }
+.switch:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.mem-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 220px; overflow: auto; }
+.mem-list li { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.05); font-size: 13.5px; }
+.mem-list li span { flex: 1; }
+.mem-list button { all: unset; cursor: pointer; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--quiet); font-size: 17px; }
+.mem-list button:hover { color: var(--ink); background: rgba(255, 255, 255, 0.1); }
+.mem-list button:focus-visible { outline: 2px solid #fff; }
+.settings .empty { font-size: 13px; }
+
 @media (max-width: 760px) {
   .canvas-scroll { padding: 10px; }
   .paper { padding: 26px 20px; }

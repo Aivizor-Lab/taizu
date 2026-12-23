@@ -66,6 +66,8 @@ class ChatIn(BaseModel):
     tone: str | None = Field(default=None, max_length=40)
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     web: bool = False
+    memory: list[str] = Field(default_factory=list, max_length=60)
+    memory_on: bool = False
 
 
 @app.get("/health")
@@ -122,6 +124,19 @@ def route_preview(text: str) -> dict:
     return {"category": detect_category(text)}
 
 
+def memory_guide(items: list[str]) -> str:
+    known = "\n".join(f"- {m}" for m in items) if items else "(nothing yet)"
+    return (
+        "\n\nMemory is ON. What you remember about this user (they can see and delete these in Settings):\n" + known +
+        "\nUse these naturally when they help; don't list them back unless asked. "
+        "If the user shares a lasting fact or preference worth remembering (their name, work or study, goals, interests, "
+        "how they like answers, their language), or asks you to remember something, end your reply with ONE line exactly like: "
+        "<memory>short fact about the user, in the third person</memory>. At most one per reply, only for something new. "
+        "Never store passwords, ID or card numbers, or health, religion, politics or sexuality details unless the user clearly asks you to remember them. "
+        "If the user asks you to forget something, say they can delete it in Settings > Memory."
+    )
+
+
 CODE_GUIDE = (
     "\nYou are in TAIZU's Code section. When the user wants a web page, app, game, tool, chart or any UI, reply with ONE complete, "
     "self-contained HTML file in a single ```html code block (CSS in <style>, JS in <script>, no local files; well-known CDNs are fine), "
@@ -166,6 +181,8 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> 
                 "try{localStorage.x=1;document.title='storage-ok'}catch(e){document.title='storage-blocked'}</script></body></html>\n```\n\nTap the button to count.")
     elif any("searched the web" in m["content"] for m in messages if m["role"] == "system"):
         text = "Here is what I found today [1], and more here [2]."
+    elif "my name is" in str(last).lower():
+        text = "Nice to meet you! I'll remember that.\n<memory>The user's name is Ali and he is an AI engineer.</memory>"
     elif "letter" in last:
         text = ("# Leave Application\n\n**To:** The Principal  \n**Date:** 23 December 2026\n\nRespected Sir,\n\n"
                 "I am writing to request leave for **three days** because of a family wedding. " * 1 +
@@ -223,6 +240,8 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
             extra = search.context(results) if results else search.NO_RESULTS
         if body.section == "code":
             extra += CODE_GUIDE
+        if body.memory_on:
+            extra += memory_guide([m[:300] for m in body.memory])
         async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, extra_system=extra, **kwargs):
             yield f"data: {json.dumps(ev)}\n\n"
 
