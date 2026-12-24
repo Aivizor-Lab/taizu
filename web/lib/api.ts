@@ -6,6 +6,7 @@ export const API_URL = process.env.NEXT_PUBLIC_API_URL?.replace(/\/$/, "") ?? ""
 export type ChatEvent =
   | { type: "category"; category: string }
   | { type: "searching" }
+  | { type: "notice"; message: string }
   | { type: "sources"; sources: { title: string; url: string }[] }
   | { type: "model" | "switch"; model: string; id: string; safe: boolean }
   | { type: "delta"; text: string }
@@ -39,7 +40,7 @@ async function waitForServer(onWaiting: () => void, signal?: AbortSignal): Promi
 }
 
 export async function streamChat(
-  body: { messages: { role: "user" | "assistant"; content: string | { type: "text"; text: string }[] | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }[]; mode: "best" | "fast"; safe: boolean; tone?: string; web?: boolean; section?: "chat" | "code" | "image"; memory?: string[]; memory_on?: boolean },
+  body: { messages: { role: "user" | "assistant"; content: string | { type: "text"; text: string }[] | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }[]; mode: "best" | "fast"; safe: boolean; tone?: string; web?: boolean; web_auto?: boolean; section?: "chat" | "code" | "image"; memory?: string[]; memory_on?: boolean },
   onEvent: (e: ChatEvent) => void,
   onWaking: () => void = () => {},
   signal?: AbortSignal,
@@ -48,7 +49,7 @@ export async function streamChat(
   const payload = JSON.stringify({ ...body, country: (await country()) || undefined });
   const post = () => fetch(`${API_URL}/chat`, {
     method: "POST",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
+    headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },
     body: payload,
     signal,
   });

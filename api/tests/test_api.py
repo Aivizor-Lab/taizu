@@ -24,8 +24,10 @@ def test_categories():
 def test_chat_needs_sign_in():
     from fastapi.testclient import TestClient
     from app.main import app
-    r = TestClient(app).post("/chat", json={"messages": [{"role": "user", "content": "hi"}]})
-    assert r.status_code in (401, 503)
+    # One first message is open to visitors (see test_lean.py); a conversation is not, and a bad token never passes as a guest.
+    m = {"role": "user", "content": "hi"}
+    assert TestClient(app).post("/chat", json={"messages": [m, m]}).status_code == 401
+    assert TestClient(app).post("/chat", json={"messages": [m]}, headers={"Authorization": "Bearer nope"}).status_code in (401, 503)
 
 
 def test_supabase_url_is_cleaned():

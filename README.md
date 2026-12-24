@@ -74,3 +74,9 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 - **Never change or lose `ENCRYPTION_KEY`.** Saved chats can't be opened without it. Keep a copy in a password manager. Never put it in Supabase, Vercel, GitHub or a chat.
 - Text saved before encryption is encrypted the next time its owner signs in.
 - Needs `supabase/migrations/0005_encrypted_text.sql`. `/status` shows `"encryption": "on"` when the key is set.
+
+## Visitors, sources and saving energy
+
+- Visitors can send one message a day without signing in. Limits: `GUEST_PER_ADDRESS` (5) and `GUEST_DAILY_TOTAL` (300) in Render. No search, images, files or memory.
+- Each web search costs one Tavily credit; showing sources costs nothing. TAIZU searches by itself for news, prices and facts (`needsFreshFacts` in `web/lib/sources.ts`), reuses the same search for 30 minutes, and still answers when searches run out.
+- Greetings use a fast model, long chats are trimmed to about 8,000 tokens of history, and slow or failing models rest longer each time (`api/app/lean.py`, `api/app/router/smart.py`).

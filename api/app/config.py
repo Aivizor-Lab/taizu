@@ -28,6 +28,9 @@ DAILY_LIMIT = int(os.getenv("DAILY_LIMIT", "150"))
 SAFE_DAILY_LIMIT = int(os.getenv("SAFE_DAILY_LIMIT", "40"))
 WEB_DAILY_LIMIT = int(os.getenv("WEB_DAILY_LIMIT", "15"))
 IMAGE_DAILY_LIMIT = int(os.getenv("IMAGE_DAILY_LIMIT", "8"))
+# Visitors who haven't signed in: messages a day per internet address, and for everyone together.
+GUEST_PER_ADDRESS = int(os.getenv("GUEST_PER_ADDRESS", "5"))
+GUEST_DAILY_TOTAL = int(os.getenv("GUEST_DAILY_TOTAL", "300"))
 
 # For local tests only: answer with a fake model instead of calling providers.
 FAKE_PROVIDERS = os.getenv("TAIZU_FAKE_PROVIDERS") == "1"

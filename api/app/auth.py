@@ -41,3 +41,8 @@ async def current_user(authorization: str = Header(default="")) -> str:
         raise HTTPException(401, "Your sign-in expired. Please sign in again.")
     _cache[token] = (uid, time.monotonic() + 300)
     return uid
+
+
+async def user_or_guest(authorization: str = Header(default="")) -> str | None:
+    """None for a visitor who isn't signed in. A bad or expired token is still an error."""
+    return await current_user(authorization) if authorization.strip() else None

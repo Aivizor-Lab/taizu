@@ -8,6 +8,7 @@ import Markdown from "./Markdown";
 import { loadSharedChat, CONTINUE_KEY, type SharedRow } from "@/lib/supabase";
 import { parseStored } from "@/lib/files";
 import { splitSources, linkCitations } from "@/lib/sources";
+import Sources from "./Sources";
 
 // Read-only view of a chat its owner chose to share.
 export default function SharedChat() {
@@ -57,6 +58,7 @@ export default function SharedChat() {
                   <div key={i} className="msg a">
                     {m.model && <div className="badge"><span className="dot" />{m.model}</div>}
                     <Markdown text={linkCitations(splitSources(m.content).text, splitSources(m.content).sources)} />
+                    {!!splitSources(m.content).sources?.length && <Sources text={splitSources(m.content).text} sources={splitSources(m.content).sources!} />}
                   </div>
                 ),
               )}
