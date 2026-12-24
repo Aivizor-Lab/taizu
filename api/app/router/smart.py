@@ -11,8 +11,12 @@ from app.providers.openai_compat import ProviderError, has_key
 from app.providers.openai_compat import stream as provider_stream
 from app.registry import Model, candidates
 
-FIRST_TOKEN_TIMEOUT = 20  # seconds to wait for a model to start answering
+FIRST_SIGN = 10  # seconds a model gets to show any sign of life (thinking counts)
+FIRST_WORD = 25  # seconds it gets to show the first word; code may think for longer
+FIRST_WORD_CODE = 60
+FIRST_SIGN_IMAGE = 30
 _cooldown: dict[str, float] = {}  # model id -> time it may be tried again
+_strikes: dict[str, int] = {}  # model id -> failures in a row
 last_error: dict[str, str] = {}  # model id -> short reason (never chat text)
 
 SYSTEM = (
@@ -32,6 +36,14 @@ StreamFn = Callable[[str, str, list[dict], bool], AsyncIterator[str]]
 
 def _has_image(msgs: list[dict]) -> bool:
     return any(isinstance(x.get("content"), list) and any(p.get("type") == "image_url" for p in x["content"]) for x in msgs)
+
+
+def _rest(m: Model, seconds: int, why: str) -> None:
+    """Pause a failing model, longer each time in a row (up to an hour), so users don't keep waiting for it."""
+    n = _strikes.get(m.id, 0)
+    _strikes[m.id] = n + 1
+    _cooldown[m.id] = time.monotonic() + min(seconds * 2 ** min(n, 6), 3600)
+    last_error[m.id] = why
 
 
 def _ready(m: Model, check_keys: bool) -> bool:
@@ -55,30 +67,34 @@ async def route(messages: list[dict], category: str, mode: str, safe: bool, tone
         gen = stream_fn(m.provider, m.model, msgs, safe).__aiter__()
         try:
             # Thinking chunks ("") count as signs of life for the first-token timer.
-            first = await asyncio.wait_for(gen.__anext__(), max(m.first_token, FIRST_TOKEN_TIMEOUT if not _has_image(msgs) else 30))
+            picture = _has_image(msgs)
+            word_by = time.monotonic() + (FIRST_WORD_CODE if category == "code" or picture else FIRST_WORD)
+            first = await asyncio.wait_for(gen.__anext__(), max(m.first_token, FIRST_SIGN_IMAGE) if picture else FIRST_SIGN)
+            spoke = bool(first)
             if first:
                 answer += first
                 yield {"type": "delta", "text": first}
             async for piece in gen:
                 if not piece:
+                    if not spoke and time.monotonic() > word_by:
+                        raise asyncio.TimeoutError
                     continue
+                spoke = True
                 answer += piece
                 yield {"type": "delta", "text": piece}
             yield {"type": "done", "model": m.label}
             last_error.pop(m.id, None)
+            _strikes.pop(m.id, None)
             return
         except StopAsyncIteration:
             if answer:
                 yield {"type": "done", "model": m.label}
                 return
-            _cooldown[m.id] = time.monotonic() + 60
-            last_error[m.id] = "empty answer"
+            _rest(m, 60, "empty answer")
         except asyncio.TimeoutError:
-            _cooldown[m.id] = time.monotonic() + 120
-            last_error[m.id] = "too slow to start"
+            _rest(m, 300, "too slow to start")
         except ProviderError as e:
-            _cooldown[m.id] = time.monotonic() + e.cooldown
-            last_error[m.id] = str(e).split(": ", 1)[-1]
+            _rest(m, e.cooldown, str(e).split(": ", 1)[-1])
         finally:
             await gen.aclose()
     if answer:

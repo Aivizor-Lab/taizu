@@ -7,14 +7,14 @@ import json
 from collections.abc import AsyncIterator
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
 from app import config, limits
 from app import auth
-from app.auth import current_user
+from app.auth import current_user, user_or_guest
 from app.registry import MODELS
 from app.router.categories import detect_category
 import time
@@ -22,7 +22,7 @@ import time
 from app.providers.openai_compat import has_key
 from app.router import smart
 from app.router.smart import route
-from app import images, keys, search
+from app import guests, images, keys, lean, search
 
 app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
 
@@ -66,6 +66,7 @@ class ChatIn(BaseModel):
     tone: str | None = Field(default=None, max_length=40)
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
     web: bool = False
+    web_auto: bool = False  # TAIZU chose to search, not the user
     memory: list[str] = Field(default_factory=list, max_length=60)
     memory_on: bool = False
 
@@ -181,8 +182,8 @@ def images_count(history: list[dict]) -> int:
 
 
 async def _fake_search(q: str) -> list[dict]:
-    return [{"title": "Example result one", "url": "https://example.com/one", "content": "One."},
-            {"title": "Example result two", "url": "https://example.org/two", "content": "Two."}]
+    return [{"title": "Flood relief continues across Sindh as rivers recede", "url": "https://www.dawn.com/news/1", "content": "One."},
+            {"title": "Pakistan economy: IMF review ends with staff-level agreement", "url": "https://www.bbc.com/news/two", "content": "Two."}]
 
 
 async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> AsyncIterator[str]:
@@ -225,8 +226,15 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> 
 
 
 @app.post("/chat")
-async def chat(body: ChatIn, user_id: str = Depends(current_user)):
-    if not limits.take(user_id, body.safe):
+async def chat(body: ChatIn, request: Request, user_id: str | None = Depends(user_or_guest)):
+    if user_id is None:
+        # A visitor trying TAIZU: one plain text message, no search or memory.
+        if len(body.messages) != 1 or not isinstance(body.messages[0].content, str) or len(body.messages[0].content) > 4000:
+            raise HTTPException(401, "Sign in to keep chatting.")
+        if not guests.take(request):
+            raise HTTPException(401, "Free tries are used up for today. Sign in to keep chatting, it's free.")
+        body.web = body.memory_on = False
+    elif not limits.take(user_id, body.safe):
         raise HTTPException(429, "You've reached today's limit. It resets tomorrow.")
     last = body.messages[-1].content
     has_image = isinstance(last, list) and any(p.type == "image_url" for p in last)
@@ -237,29 +245,38 @@ async def chat(body: ChatIn, user_id: str = Depends(current_user)):
     history = [_clean(m, keep_images=(i == len(body.messages[-30:]) - 1)) for i, m in enumerate(body.messages[-30:])]
     if images_count(history) > 4:
         raise HTTPException(413, "Please attach at most 4 images in one message.")
+    history = lean.trim_history(history)
+    small = category == "chat" and body.section != "code" and not body.web and lean.is_small_talk(last_text)
+    mode = "fast" if small else body.mode
     kwargs = {"stream_fn": _fake} if config.FAKE_PROVIDERS else {}
 
     if body.web and body.safe:
         raise HTTPException(400, "Web search is off in Safe mode.")
-    if body.web and not search.available() and not config.FAKE_PROVIDERS:
-        raise HTTPException(503, "Web search isn't set up yet.")
-    if body.web and not limits.take(user_id, False, kind="web"):
-        raise HTTPException(429, "You've used today's web searches. They reset tomorrow.")
+    words = search_words(last_text)
+    ready = search.cached(words) if body.web else None
+    no_search = ""  # why there is no search; the question is still answered
+    if body.web and ready is None:
+        if not search.available() and not config.FAKE_PROVIDERS:
+            no_search = "Web search isn't set up yet, so this answer may be out of date."
+        elif not limits.take(user_id, False, kind="web"):
+            no_search = "You've used today's web searches, so this answer may be out of date. They reset tomorrow."
 
     async def events():
         yield f"data: {json.dumps({'type': 'category', 'category': category})}\n\n"
         extra = ""
-        if body.web:
+        if no_search:
+            yield f"data: {json.dumps({'type': 'notice', 'message': no_search})}\n\n"
+            extra = search.NOT_SEARCHED
+        elif body.web:
             yield f"data: {json.dumps({'type': 'searching'})}\n\n"
-            q = search_words(last_text)
-            results = await (_fake_search(q) if config.FAKE_PROVIDERS else search.search(q))
+            results = ready if ready is not None else await (_fake_search(words) if config.FAKE_PROVIDERS else search.search(words))
             yield f"data: {json.dumps({'type': 'sources', 'sources': [{'title': r['title'], 'url': r['url']} for r in results]})}\n\n"
-            extra = search.context(results) if results else search.NO_RESULTS
+            extra = search.context(results) if results else search.NOT_SEARCHED if body.web_auto else search.NO_RESULTS
         if body.section == "code":
             extra += CODE_GUIDE
         if body.memory_on:
             extra += memory_guide([m[:300] for m in body.memory])
-        async for ev in route(history, category, body.mode, body.safe, body.tone, country=body.country, extra_system=extra, **kwargs):
+        async for ev in route(history, category, mode, body.safe, body.tone, country=body.country, extra_system=extra, **kwargs):
             yield f"data: {json.dumps(ev)}\n\n"
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})

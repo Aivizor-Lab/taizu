@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type Fo
 import type { User } from "@supabase/supabase-js";
 import { Logo } from "./Logo";
 import Markdown from "./Markdown";
+import Sources from "./Sources";
 import { lockVault } from "@/lib/vault";
 import { alreadyKnown, factFromUser, splitMemory } from "@/lib/memory";
 import Preview from "./Preview";
@@ -15,7 +16,7 @@ import { makeImage, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
 // Requests for a piece of writing to keep: these open in the Canvas when done.
 const DOC_REQ = /\b(write|draft|create|prepare|make|compose)\b[^.?!]{0,40}\b(essay|letter|application|report|article|document|cv|resume|cover letter|proposal|blog post|speech|notes|assignment|story|summary|plan|contract)\b|\b(likh do|likhdo|likho|likh den|tayyar kar do)\b/i;
 const wantsDocument = (text: string) => DOC_REQ.test(text);
-import { splitSources, withSources, linkCitations, domain, needsFreshFacts, type Source } from "@/lib/sources";
+import { splitSources, withSources, linkCitations, needsFreshFacts, type Source } from "@/lib/sources";
 import { ACCEPT, MAX_FILES, modelContent, parseStored, readFile, storedContent, type Attachment } from "@/lib/files";
 import { Zu, type ZuMood, type ZuRole } from "./Zu";
 import {
@@ -54,6 +55,11 @@ const SAFE_KEY = "taizu-safe-mode";
 const SIDE_KEY = "taizu-sidebar-width";
 const SIDE_MIN = 220, SIDE_MAX = 420, SIDE_DEFAULT = 272;
 const SAFE_PREVIEW_MODEL = "GLM-5.3";
+// Visitors can try one message a day before signing in. It moves into their account when they do.
+const GUEST_USED_KEY = "taizu-guest-day";
+const GUEST_CHAT_KEY = "taizu-guest-chat";
+const today = () => new Date().toDateString();
+const guestUsed = () => { try { return localStorage.getItem(GUEST_USED_KEY) === today(); } catch { return false; } };
 const SAFE_EVENT = "taizu-safe-change";
 const WAKING = "Waking up TAIZU. The first answer can take up to a minute.";
 // Safe mode is remembered on this device.
@@ -80,6 +86,7 @@ export default function TaizuApp() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(() => supabase() === null);
   const [askSignIn, setAskSignIn] = useState(false);
+  const [guestDone, setGuestDone] = useState(false); // the sign-in card explains why it appeared
   const [tone, setTone] = useState<Tone>("friendly");
   const [memoryOn, setMemoryOn] = useState(true);
   const [memories, setMemories] = useState<Memory[]>([]);
@@ -294,6 +301,31 @@ export default function TaizuApp() {
     return () => removeEventListener("resize", onResize);
   }, [moveZu, placePaws]);
 
+  // The message tried before signing in becomes the first chat in the account.
+  const keepGuestChat = useCallback(async () => {
+    let saved: { chat: { role: "user" | "assistant"; text: string; model?: string }[]; draft: string } | null = null;
+    try {
+      saved = JSON.parse(sessionStorage.getItem(GUEST_CHAT_KEY) ?? "null");
+      sessionStorage.removeItem(GUEST_CHAT_KEY);
+    } catch {}
+    if (!saved) return false;
+    if (saved.draft) setInput(saved.draft);
+    if (!saved.chat.length) return false;
+    try {
+      const c = await createConversation(saved.chat[0].text);
+      const list: Msg[] = [];
+      for (const m of saved.chat) {
+        const row = await saveMessage(c.id, { role: m.role, content: m.text, model: m.model });
+        if (m.role === "assistant") savedAs.current.set(row, { chat: c.id, row });
+        list.push({ id: row, from: m.role === "user" ? "user" : "taizu", text: m.text, model: m.model });
+      }
+      setActiveChat(c.id);
+      setMessages(list);
+      await refreshChats();
+    } catch { setNotice("Your first message couldn't be saved to your account."); }
+    return true;
+  }, [refreshChats]);
+
   // Sign-in state. Coming back from Google, go straight into the app.
   useEffect(() => {
     const sb = supabase();
@@ -316,7 +348,7 @@ export default function TaizuApp() {
           setTimeout(enterApp, 300);
           continueShared(token).catch(() => {});
         } else {
-          refreshChats();
+          keepGuestChat().then((kept) => { if (!kept) refreshChats(); });
           if (flagged) setTimeout(enterApp, 300);
         }
       } else if (token) {
@@ -327,7 +359,7 @@ export default function TaizuApp() {
     sb.auth.getSession().then(({ data }) => apply(data.session?.user ?? null));
     const { data } = sb.auth.onAuthStateChange((_e, session) => apply(session?.user ?? null));
     return () => data.subscription.unsubscribe();
-  }, [enterApp, refreshChats, continueShared]);
+  }, [enterApp, refreshChats, continueShared, keepGuestChat]);
 
   // Soft cursor glow on glass panels.
   useEffect(() => {
@@ -419,14 +451,18 @@ export default function TaizuApp() {
   };
 
   const onTry = () => {
-    if (!hasBackend || user) enterApp();
-    else setAskSignIn(true);
+    if (!user) warmUp();
+    enterApp();
   };
 
   const signInWithGoogle = async () => {
     const sb = supabase();
     if (!sb) return;
-    try { sessionStorage.setItem(START_FLAG, "1"); } catch {}
+    try {
+      sessionStorage.setItem(START_FLAG, "1");
+      const chat = temp ? [] : messages.filter((m) => m.text && !m.failed).map((m) => ({ role: m.from === "user" ? "user" : "assistant", text: m.text, model: m.model }));
+      if (chat.length || input.trim()) sessionStorage.setItem(GUEST_CHAT_KEY, JSON.stringify({ chat, draft: input.trim() }));
+    } catch {}
     const { error } = await sb.auth.signInWithOAuth({ provider: "google", options: { redirectTo: window.location.origin } });
     if (error) setNotice("Google sign-in didn't start. Please try again.");
   };
@@ -472,12 +508,16 @@ export default function TaizuApp() {
     if (s !== spot.current) moveZu(s, true);
   };
 
+  const guest = Boolean(API_URL) && !user;
+  const needAccount = () => { setGuestDone(true); setAskSignIn(true); };
+
   const send = (e: FormEvent) => {
     e.preventDefault();
     if (busy) { stopRef.current?.(); return; }
     if (reading) return;
     const text = input.trim();
     if (!text && !files.length) return;
+    if (guest && (guestUsed() || messages.length > 0 || section === "image" || wantsImage(text))) { needAccount(); return; }
     stopListen.current?.();
     setInput("");
     stick.current = true;
@@ -491,6 +531,7 @@ export default function TaizuApp() {
   const addFiles = async (list: FileList | File[]) => {
     const picked = Array.from(list);
     if (!picked.length) return;
+    if (guest) { needAccount(); return; }
     if (files.length + picked.length > MAX_FILES) { setNotice(`You can attach up to ${MAX_FILES} files at a time.`); return; }
     setReading(true);
     const ok: Attachment[] = [];
@@ -559,7 +600,7 @@ export default function TaizuApp() {
     };
 
     // Real answers from the Smart Router.
-    if (API_URL && user) {
+    if (API_URL) {
       const id = newLocalId();
       const usable = turn.filter((x) => (x.text || x.files?.length) && !x.failed).slice(-30);
       const history = usable.map((x, i) => ({
@@ -570,20 +611,21 @@ export default function TaizuApp() {
           : x.text,
       }));
       // Search when the user turned it on, or by itself for news, prices, scores and the like.
-      const useWeb = !safe && (web || needsFreshFacts(text));
+      const useWeb = !safe && !guest && (web || (section === "chat" && needsFreshFacts(text)));
       setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe, searching: useWeb }]);
       let reply = "";
       let used = "";
       let found: Source[] | undefined;
-      const remember = memoryOn && !temp;
+      const remember = memoryOn && !temp && !guest;
       const ctrl = new AbortController();
       stopRef.current = () => ctrl.abort();
       const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
-        await streamChat({ messages: history, mode, safe, tone, web: useWeb, section, memory: remember ? memories.map((x) => x.content) : [], memory_on: remember }, (ev) => {
+        await streamChat({ messages: history, mode, safe, tone, web: useWeb, web_auto: useWeb && !web, section, memory: remember ? memories.map((x) => x.content) : [], memory_on: remember }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
           if (ev.type === "searching") patch({ searching: true });
-          else if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false, noResults: !ev.sources.length }); }
+          else if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false, noResults: web && !ev.sources.length }); }
+          else if (ev.type === "notice") { patch({ searching: false }); setNotice(ev.message); }
           else if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
           else if (ev.type === "model" || ev.type === "switch") {
             used = ev.model;
@@ -617,6 +659,8 @@ export default function TaizuApp() {
           .catch(() => setNotice("TAIZU couldn't save this to memory. Please try again."));
       }
       finish(reply, used, !reply, found, id);
+      if (guest && reply) { try { localStorage.setItem(GUEST_USED_KEY, today()); } catch {} }
+      else if (guest && !ctrl.signal.aborted) needAccount();
       if (reply.length > 400 && wantsDocument(text)) openCanvas({ id, from: "taizu", text: reply });
       return;
     }
@@ -725,7 +769,8 @@ export default function TaizuApp() {
     if (busy) return;
     const lastUser = [...messages].reverse().find((x) => x.from === "user");
     const lastAnswer = messages[messages.length - 1];
-    if (lastUser && lastAnswer?.from === "taizu" && (lastAnswer.image || lastAnswer.imageGone || lastAnswer.prompt)) paint(lastUser.text, true);
+    if (guest) needAccount();
+    else if (lastUser && lastAnswer?.from === "taizu" && (lastAnswer.image || lastAnswer.imageGone || lastAnswer.prompt)) paint(lastUser.text, true);
     else if (lastUser) ask(lastUser.text, true, lastUser.files ?? []);
   };
 
@@ -1040,8 +1085,8 @@ export default function TaizuApp() {
         <div className="signin-wrap" onClick={() => setAskSignIn(false)}>
           <div className="signin glass" role="dialog" aria-labelledby="signin-title" onClick={(e) => e.stopPropagation()}>
             <Logo className="signin-logo" weight={8} aria-hidden="true" />
-            <h2 id="signin-title">{continuing ? "Sign in to continue this chat" : "Sign in to TAIZU"}</h2>
-            <p>{continuing ? "The shared chat is copied into your account, so you can keep talking. The original stays as it is." : "Your chats are saved to your account, on every device."}</p>
+            <h2 id="signin-title">{continuing ? "Sign in to continue this chat" : guestDone ? "Sign in to keep going" : "Sign in to TAIZU"}</h2>
+            <p>{continuing ? "The shared chat is copied into your account, so you can keep talking. The original stays as it is." : guestDone ? "It's free. Your chat comes with you and is saved, and you also get images, files, web search and memory." : "Your chats are saved to your account, on every device."}</p>
             <button className="google-btn" onClick={signInWithGoogle}>
               <svg viewBox="0 0 48 48" aria-hidden="true">
                 <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/>
@@ -1295,7 +1340,7 @@ export default function TaizuApp() {
               )}
             </div>
           ) : hasBackend ? (
-            <button className="btn" onClick={() => setAskSignIn(true)}>Sign in</button>
+            <button className="btn" onClick={() => { setGuestDone(false); setAskSignIn(true); }}>Sign in</button>
           ) : null}
 
           {modeOpen && (
@@ -1365,13 +1410,7 @@ export default function TaizuApp() {
                     )}
                     {m.noResults && !m.streaming && <div className="no-results"><IconGlobe />Web search found no results this time.</div>}
                     {!!m.sources?.length && !m.streaming && (
-                      <div className="sources" aria-label="Sources">
-                        {m.sources.map((src, i) => (
-                          <a key={src.url + i} href={src.url} target="_blank" rel="noopener noreferrer nofollow" title={src.title}>
-                            <b>{i + 1}</b><span>{domain(src.url)}</span>
-                          </a>
-                        ))}
-                      </div>
+                      <Sources text={m.text} sources={m.sources} />
                     )}
                     {!m.streaming && !m.failed && (m.image || m.imageGone) && (
                       <div className="actions">
@@ -1419,7 +1458,7 @@ export default function TaizuApp() {
               </div>
             )}
             <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { if (e.target.files) addFiles(e.target.files); e.target.value = ""; }} />
-            <button type="button" className="ic" aria-label="Attach files" title="Attach images, PDFs or text files" onClick={() => fileInput.current?.click()}><IconAttach /></button>
+            <button type="button" className="ic" aria-label="Attach files" title="Attach images, PDFs or text files" onClick={() => (guest ? needAccount() : fileInput.current?.click())}><IconAttach /></button>
             <input
               id="msg"
               value={input}
@@ -1450,7 +1489,7 @@ export default function TaizuApp() {
               title={web ? "Web search on" : "Search the web"}
               onClick={() => {
                 if (safe) { setNotice("Web search is off in Safe mode, because the search service receives your search words."); return; }
-                if (!user || !API_URL) { setNotice("Sign in to search the web."); return; }
+                if (!user || !API_URL) { needAccount(); return; }
                 setWeb((w) => !w);
               }}
             >
@@ -1511,7 +1550,7 @@ export default function TaizuApp() {
           </g>
         </svg>
       </button>
-      <div className="tag" hidden={!started || menuOpen}>{API_URL && user ? (safe ? "Safe mode · not used for AI training" : "TAIZU can make mistakes. Check important info.") : "Preview · replies are samples"}</div>
+      <div className="tag" hidden={!started || menuOpen}>{!API_URL ? "Preview · replies are samples" : guest ? <>18+ only. By chatting you accept our <Link href="/terms" target="_blank">Terms</Link> and <Link href="/privacy" target="_blank">Privacy</Link>.</> : safe ? "Safe mode · not used for AI training" : "TAIZU can make mistakes. Check important info."}</div>
     </>
   );
 }

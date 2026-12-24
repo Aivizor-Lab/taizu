@@ -3,6 +3,7 @@
 import { memo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { siteName } from "@/lib/sources";
 
 export const PREVIEW_EVENT = "taizu-preview";
 
@@ -36,10 +37,13 @@ function CodeBlock({ children }: { children: React.ReactNode }) {
 const components: Components = {
   pre: ({ children }) => <CodeBlock>{children}</CodeBlock>,
   a: ({ href, children }) => {
-    const n = /^\[(\d{1,2})\]$/.exec(String(Array.isArray(children) ? children.join("") : children));
+    const label = String(Array.isArray(children) ? children.join("") : children);
+    const n = /^\[\d{1,2} (.+)\]$/.exec(label);
+    // A bare web address is shown as the site's name; the link still goes to the page.
+    const bare = /^(?:https?:\/\/|www\.)\S+$/i.test(label) && href;
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer nofollow" className={n ? "cite" : undefined} aria-label={n ? `Source ${n[1]}` : undefined}>
-        {n ? n[1] : children}
+      <a href={href} target="_blank" rel="noopener noreferrer nofollow" className={n ? "cite" : undefined} aria-label={n ? `Source: ${n[1]}` : undefined} title={bare ? href : undefined}>
+        {n ? n[1] : bare ? siteName(bare) : children}
       </a>
     );
   },

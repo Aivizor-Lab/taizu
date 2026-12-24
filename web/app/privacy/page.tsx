@@ -39,7 +39,7 @@ export default function Privacy() {
       <h3>Other services</h3>
       <ul>
         <li><b>Pictures</b> are made by Cloudflare Workers AI from your description.</li>
-        <li><b>Web search:</b> when TAIZU searches, up to the first 400 characters of what you typed go to Tavily. Some questions, such as news or prices, start a search by themselves unless Safe mode is on.</li>
+        <li><b>Web search:</b> when TAIZU searches, up to the first 400 characters of what you typed go to Tavily. Some questions, such as news, prices or facts about people and places, start a search by themselves unless Safe mode is on. To avoid repeating a search, our server keeps the search words and results in memory for up to 30 minutes, without your name.</li>
         <li><b>Voice typing</b> uses your browser&apos;s own feature. Some browsers send the sound to their maker.</li>
         <li><b>Hosting:</b> Supabase holds the database and sign-in, Render runs our server, and Vercel serves the website. They process technical data such as your IP address. We use your country, taken from your IP address by Vercel, only to skip models that aren&apos;t offered there.</li>
       </ul>
@@ -49,6 +49,9 @@ export default function Privacy() {
       <p>Other users can&apos;t. The database only gives each person their own chats.</p>
       <p>Your messages, answers, chat titles, folder names and memories are encrypted in your browser before they are saved. The keys are kept by a different service from the database, so the database alone can&apos;t be read. Your name, email address, dates, and which model answered are not encrypted this way.</p>
       <p>To be honest with you: this is not end-to-end encryption. The AI provider has to read your message to answer it, and it passes through our server, which doesn&apos;t write it to its logs. The person who runs TAIZU controls both the database and the keys, so could technically decrypt saved chats. We have no tool for that, and would only do it to fix a serious problem or if the law requires it.</p>
+
+      <h2>Trying TAIZU without an account</h2>
+      <p>You can send a message before signing in. It goes to an AI provider like any other, and we don&apos;t save it unless you sign in afterwards, when it becomes a chat in your account. To prevent abuse, our server counts messages per internet address for the day. The address is scrambled, kept only in memory, and never written down.</p>
 
       <h2>Shared links</h2>
       <p>If you create a share link, anyone who has it can read that chat, including messages you add later, until you press Stop sharing. The link itself contains the key to that one chat, so share it with care. If someone continued your chat, their copy stays in their account.</p>
