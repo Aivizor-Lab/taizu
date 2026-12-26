@@ -95,3 +95,10 @@ def test_endless_thinking_moves_to_next_model(monkeypatch):
     async def go():
         return [e async for e in smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, models=models)]
     assert asyncio.run(go())[-1] == {"type": "done", "model": "talker"}
+
+
+def test_error_reason_never_repeats_provider_text():
+    from app.providers.openai_compat import _reason
+    assert "privacy setting" in _reason(404, '{"error":{"message":"No endpoints found matching your data policy"}}')
+    assert "daily" in _reason(429, "Rate limit exceeded: free-models-per-day")
+    assert _reason(400, "bad input: my secret message") == "HTTP 400"

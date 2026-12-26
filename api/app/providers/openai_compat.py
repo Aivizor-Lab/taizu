@@ -42,6 +42,15 @@ PROVIDERS: dict[str, tuple] = {
 _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=8, read=40, write=20, pool=8))
 
 
+def _reason(status: int, body: str) -> str:
+    """A short cause for /status. Only fixed words: a provider's error text could repeat part of a message."""
+    if status == 404 and "data policy" in body.lower():
+        return "HTTP 404: blocked by the OpenRouter privacy setting"
+    if status == 429 and "per-day" in body.lower():
+        return "HTTP 429: free daily limit used up"
+    return f"HTTP {status}"
+
+
 def has_key(provider: str) -> bool:
     return bool(os.getenv(PROVIDERS[provider][1]))
 
@@ -66,10 +75,10 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
     try:
         async with _client.stream("POST", url, json=body, headers=headers) as r:
             if r.status_code != 200:
-                await r.aread()
+                reason = _reason(r.status_code, (await r.aread())[:2000].decode("utf-8", "replace"))
                 # 429: out of quota for now. 404: model id changed. Others: short pause.
                 cool = {429: 600, 402: 3600, 404: 3600, 401: 3600, 403: 3600}.get(r.status_code, 60)
-                raise ProviderError(f"{provider}/{model}: HTTP {r.status_code}", cooldown=cool)
+                raise ProviderError(f"{provider}/{model}: {reason}", cooldown=cool)
             async for line in r.aiter_lines():
                 if not line.startswith("data:"):
                     continue
