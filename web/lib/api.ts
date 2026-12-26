@@ -15,7 +15,7 @@ export type ChatEvent =
 
 let countryP: Promise<string> | null = null;
 // Country code from Vercel, so the router can skip models that may not serve that region.
-function country(): Promise<string> {
+export function country(): Promise<string> {
   countryP ??= fetch("/api/geo").then((r) => r.json()).then((j) => j.country || "").catch(() => "");
   return countryP;
 }

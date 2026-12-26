@@ -34,8 +34,14 @@ def _pick_image(r: httpx.Response) -> str | None:
     return img if img.startswith("data:") else "data:image/jpeg;base64," + img
 
 
-async def make(prompt: str, size: str = "square") -> tuple[str, str] | None:
-    """Returns (data URL, model label) or None."""
+def _file(data_url: str) -> tuple[str, bytes, str]:
+    head, data = data_url.split(",", 1)
+    kind = head[5:].split(";")[0]
+    return "picture." + kind.split("/")[-1], base64.b64decode(data), kind
+
+
+async def make(prompt: str, size: str = "square", pictures: list[str] | None = None) -> tuple[str, str] | None:
+    """Returns (data URL, model label) or None. With pictures (each under 512x512, at most 4), changes them instead."""
     w, h = SIZES.get(size, SIZES["square"])
     headers = {"Authorization": f"Bearer {os.getenv('CLOUDFLARE_API_TOKEN', '')}"}
     tries = [
@@ -43,6 +49,9 @@ async def make(prompt: str, size: str = "square") -> tuple[str, str] | None:
          {"files": {"prompt": (None, prompt), "width": (None, str(w)), "height": (None, str(h))}}),
         ("FLUX.1 Schnell", "@cf/black-forest-labs/flux-1-schnell", {"json": {"prompt": prompt, "steps": 6}}),
     ]
+    if pictures:  # only FLUX.2 can start from a picture
+        tries = tries[:1]
+        tries[0][2]["files"].update({f"input_image_{i}": _file(p) for i, p in enumerate(pictures[:4])})
     for label, model, kw in tries:
         try:
             r = await _client.post(_url(model), headers=headers, **kw)

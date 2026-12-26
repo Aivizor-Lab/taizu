@@ -6,6 +6,13 @@ from app import config
 _counts: dict[tuple, int] = {}
 
 
+def give_back(user_id: str, safe: bool, kind: str = "chat") -> None:
+    """Nothing was made, so it doesn't count against the day."""
+    key = (user_id, dt.date.today().isoformat(), safe, kind)
+    if _counts.get(key, 0) > 0:
+        _counts[key] -= 1
+
+
 def take(user_id: str, safe: bool, kind: str = "chat") -> bool:
     day = dt.date.today().isoformat()
     key = (user_id, day, safe, kind)
