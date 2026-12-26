@@ -210,6 +210,9 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 /* Zu */
 /* Zu lives in a window that can be clipped at the chat bar's top edge, so he can slide behind it. */
 .zu-window { position: fixed; left: 0; top: 0; width: 100vw; height: 100%; overflow: hidden; z-index: 6; pointer-events: none; }
+.zu-window { transition: opacity 0.25s; }
+.zu-window.reading { opacity: 0; }
+.zu-window.reading .zu-wrap.tappable { pointer-events: none; }
 .zu-wrap { position: absolute; left: 0; top: 0; width: 150px; pointer-events: none; transform-origin: 0 0; will-change: transform; }
 .zu-wrap svg { width: 100%; height: auto; display: block; overflow: visible; }
 .zu-wrap.tappable { pointer-events: auto; cursor: pointer; outline: none; }
@@ -458,7 +461,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 
 
 /* Image section */
-.bar.image-mode .web-toggle, .bar.image-mode .ic[aria-label="Attach files"] { display: none; }
+.bar.image-mode .web-toggle { display: none; }
 .gen { margin: 4px 0 0; width: min(520px, 100%); border-radius: 18px; overflow: hidden; border: 1px solid rgb(var(--tint) / 0.08); background: rgb(var(--tint) / 0.03); animation: genIn 0.6s ease-out; }
 .gen img { display: block; width: 100%; height: auto; }
 @keyframes genIn { from { opacity: 0; filter: blur(16px); transform: scale(0.98); } to { opacity: 1; filter: none; transform: none; } }
@@ -591,6 +594,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .theme-switch.labels button { flex: 1; width: auto; font-size: 14px; }
 .land-theme { position: absolute; top: max(14px, env(safe-area-inset-top)); right: 14px; }
 .guest-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.account-row { display: flex; align-items: center; gap: 6px; }
+.account-row .account-btn { flex: 1; min-width: 0; padding-left: 6px; padding-right: 4px; }
 .guest-row .btn { flex: 1; justify-content: center; }
 .info-nav .theme-switch { margin-left: auto; }
 /* Zu on a light page: a softer shadow under his feet, and sleepy "z"s that can be seen */

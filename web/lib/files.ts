@@ -7,6 +7,7 @@ export type Attachment = {
   name: string;
   dataUrl?: string; // images, only while this page is open
   text?: string; // documents
+  cutout?: boolean; // the image has a see-through background
   note?: string; // e.g. "first 60,000 characters"
 };
 
@@ -19,7 +20,19 @@ export const ACCEPT = "image/png,image/jpeg,image/webp,image/gif,.pdf,.txt,.md,.
 let seq = 0;
 const id = () => `f${Date.now().toString(36)}${seq++}`;
 
-async function resizeImage(file: File): Promise<string> {
+// True when a fair part of the picture is see-through (a logo or cut-out, not just rounded corners).
+function seeThrough(c: HTMLCanvasElement): boolean {
+  const s = document.createElement("canvas");
+  s.width = s.height = 64;
+  const g = s.getContext("2d", { willReadFrequently: true })!;
+  g.drawImage(c, 0, 0, 64, 64);
+  const d = g.getImageData(0, 0, 64, 64).data;
+  let clear = 0;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 40) clear++;
+  return clear > 64 * 64 * 0.08;
+}
+
+async function resizeImage(file: File): Promise<{ dataUrl: string; cutout: boolean }> {
   const bmp = await createImageBitmap(file);
   const scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
   const c = document.createElement("canvas");
@@ -27,7 +40,19 @@ async function resizeImage(file: File): Promise<string> {
   c.height = Math.round(bmp.height * scale);
   c.getContext("2d")!.drawImage(bmp, 0, 0, c.width, c.height);
   bmp.close();
-  return c.toDataURL("image/jpeg", 0.85);
+  // JPEG would turn a see-through background black, so cut-outs stay PNG.
+  if (!/jpe?g$/i.test(file.type) && seeThrough(c)) {
+    const png = c.toDataURL("image/png");
+    if (png.length < 6_000_000) return { dataUrl: png, cutout: true };
+  }
+  const flat = document.createElement("canvas");
+  flat.width = c.width;
+  flat.height = c.height;
+  const g = flat.getContext("2d")!;
+  g.fillStyle = "#fff";
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(c, 0, 0);
+  return { dataUrl: flat.toDataURL("image/jpeg", 0.85), cutout: false };
 }
 
 async function pdfText(file: File): Promise<{ text: string; pages: number }> {
@@ -49,7 +74,7 @@ async function pdfText(file: File): Promise<{ text: string; pages: number }> {
 export async function readFile(file: File): Promise<Attachment> {
   if (file.size > MAX_INPUT_BYTES) throw new Error(`${file.name} is larger than 20 MB.`);
   if (file.type.startsWith("image/")) {
-    return { id: id(), kind: "image", name: file.name || "image", dataUrl: await resizeImage(file) };
+    return { id: id(), kind: "image", name: file.name || "image", ...(await resizeImage(file)) };
   }
   let text = "";
   let note: string | undefined;

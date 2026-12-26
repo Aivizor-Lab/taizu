@@ -12,7 +12,7 @@ import Preview from "./Preview";
 import { ThemeSwitch } from "./Theme";
 import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT, CANVAS_SAVED_EVENT } from "./Canvas";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
-import { makeImage, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
+import { asksAbout, makeImage, shapeFor, wantsBackdrop, wantsChange, wantsEdit, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
 
 // Requests for a piece of writing to keep: these open in the Canvas when done.
 const DOC_REQ = /\b(write|draft|create|prepare|make|compose)\b[^.?!]{0,40}\b(essay|letter|application|report|article|document|cv|resume|cover letter|proposal|blog post|speech|notes|assignment|story|summary|plan|contract)\b|\b(likh do|likhdo|likho|likh den|tayyar kar do)\b/i;
@@ -33,7 +33,7 @@ import {
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; memoryNote?: string; image?: string; imageGone?: boolean; prompt?: string };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; memoryNote?: string; image?: string; imageGone?: boolean; prompt?: string; source?: Attachment[]; cutout?: Attachment };
 type Spot = "button" | "seat" | "corner";
 
 // A saved message: user messages may carry files.
@@ -387,6 +387,7 @@ export default function TaizuApp() {
   // Follow new text only while the reader is at the bottom. Scrolling up stops following;
   // coming back to the bottom (or the ↓ button) starts it again.
   const stick = useRef(true);
+  const [readingUp, setReadingUp] = useState(false); // scrolled up: Zu steps aside so he never covers the text
   const [awayFromEnd, setAwayFromEnd] = useState(false);
   const toEnd = useCallback((smooth = false) => {
     const t = thread.current;
@@ -411,6 +412,7 @@ export default function TaizuApp() {
       lastTop = top;
       lastHeight = t.scrollHeight;
       setAwayFromEnd(gap > 160);
+      setReadingUp(gap > 24);
     };
     const onScrollEnd = () => {
       if (t.scrollHeight - t.scrollTop - t.clientHeight < 4) stick.current = true;
@@ -443,6 +445,14 @@ export default function TaizuApp() {
     return () => cancelAnimationFrame(raf);
   }, [busy, toEnd]);
   useEffect(() => { if (stick.current) toEnd(); }, [messages, toEnd]);
+  // A chat that fits the screen sends no scroll event, so look once after it is shown.
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      const t = thread.current;
+      if (t) setReadingUp(t.scrollHeight - t.scrollTop - t.clientHeight > 24);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [messages]);
 
   const showModel = (cat: Category, isFast = fast) => {
     const m = isFast ? PREVIEW_MODELS[cat].fast : PREVIEW_MODELS[cat].best;
@@ -552,8 +562,18 @@ export default function TaizuApp() {
 
   // Asks TAIZU. With again=true, the last answer is replaced (Regenerate).
   const ask = async (text: string, again: boolean, attached: Attachment[] = []) => {
-    if (API_URL && user && !attached.length && (section === "image" || (section === "chat" && wantsImage(text)))) {
-      return paint(text, again);
+    if (API_URL && user && section !== "code") {
+      const pics = attached.filter((f) => f.kind === "image" && f.dataUrl);
+      // A picture came with the message: change it, unless the user asks something about it.
+      if (pics.length && pics.length === attached.length && (wantsEdit(text) || (section === "image" && !asksAbout(text)))) return paint(text, again, pics);
+      if (!attached.length) {
+        // "Make it darker" after a picture changes that picture. A cut-out goes back in untouched.
+        const made = again ? undefined : messages[messages.length - 1];
+        if (made?.image && wantsChange(text)) {
+          return paint(text, false, [made.cutout && wantsBackdrop(text) ? made.cutout : { id: made.id, kind: "image", name: "TAIZU picture", dataUrl: made.image }], true);
+        }
+        if (section === "image" || wantsImage(text)) return paint(text, again);
+      }
     }
     setBusy(true);
     const hasImage = attached.some((f) => f.kind === "image");
@@ -694,14 +714,16 @@ export default function TaizuApp() {
   };
 
   // Makes a picture. Pictures are shown here and can be downloaded; they are not stored on TAIZU's servers.
-  const paint = async (text: string, again: boolean) => {
+  // With pictures in "from", those are changed instead; followUp means they came from TAIZU's last answer, not from the user.
+  const paint = async (text: string, again: boolean, from: Attachment[] = [], followUp = false) => {
     setBusy(true);
     setRole("artist");
     setMood("thinking");
     const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
-    const userMsg: Msg = { id: newLocalId(), from: "user", text };
+    const given = followUp ? [] : from;
+    const userMsg: Msg = { id: newLocalId(), from: "user", text, files: given.length ? given : undefined };
     const id = newLocalId();
-    setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, prompt: text }]);
+    setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, prompt: text, source: from.length ? from : undefined }]);
     let chatId = activeChat;
     const saving = !temp;
     if (saving) {
@@ -714,15 +736,15 @@ export default function TaizuApp() {
             setActiveChat(c.id);
             setChats((list) => [c, ...list]);
           }
-          await saveMessage(chatId, { role: "user", content: text, category: "image", mode: "best" });
+          await saveMessage(chatId, { role: "user", content: storedContent(text, given), category: "image", mode: "best" });
         }
       } catch { setNotice("This message couldn't be saved. It is still shown here."); }
     }
     const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
     showModel("image");
     try {
-      const out = await makeImage(text, imgSize);
-      patch({ image: out.image, model: out.model, streaming: false });
+      const out = await makeImage(text, section === "image" && !from.length ? imgSize : shapeFor(text, section === "image" ? imgSize : "square"), from, safe);
+      patch({ image: out.image, cutout: out.cutout, model: out.model, streaming: false });
       setModel(out.model);
       setMood("done");
       if (saving && chatId) {
@@ -771,7 +793,11 @@ export default function TaizuApp() {
     const lastUser = [...messages].reverse().find((x) => x.from === "user");
     const lastAnswer = messages[messages.length - 1];
     if (guest) needAccount();
-    else if (lastUser && lastAnswer?.from === "taizu" && (lastAnswer.image || lastAnswer.imageGone || lastAnswer.prompt)) paint(lastUser.text, true);
+    else if (lastUser && lastAnswer?.from === "taizu" && (lastAnswer.image || lastAnswer.imageGone || lastAnswer.prompt)) {
+      const from = lastAnswer.source ?? lastUser.files?.filter((f) => f.kind === "image") ?? [];
+      if (from.some((f) => !f.dataUrl)) setNotice("TAIZU doesn't keep your pictures. Attach it again to make a new version.");
+      else paint(lastUser.text, true, from, !lastUser.files?.length);
+    }
     else if (lastUser) ask(lastUser.text, true, lastUser.files ?? []);
   };
 
@@ -845,6 +871,11 @@ export default function TaizuApp() {
       const loaded = rows.map((r) => fromStored(r.id, r.role, r.content, r.model));
       for (const m of loaded) savedAs.current.set(m.id, { chat: id, row: m.id, sources: m.sources });
       setMessages(loaded);
+      // The chat bar follows the chat that was opened: a text chat shouldn't start painting.
+      const last = [...loaded].reverse().find((m) => m.from === "taizu");
+      const next = last?.prompt !== undefined ? "image" : section === "image" ? "chat" : section;
+      setSection(next);
+      setRole(next === "code" ? "developer" : next === "image" ? "artist" : "host");
     } catch {
       setNotice("Couldn't open this chat.");
     }
@@ -1332,6 +1363,7 @@ export default function TaizuApp() {
 
           {user ? (
             <div className="account">
+              <div className="account-row">
               <button className="item account-btn" onClick={() => { setAccountOpen((o) => !o); setModeOpen(false); }} aria-expanded={accountOpen}>
                 {avatar ? (
                   // eslint-disable-next-line @next/next/no-img-element -- small Google profile photo
@@ -1339,6 +1371,8 @@ export default function TaizuApp() {
                 ) : <span className="avatar">{name.slice(0, 1).toUpperCase()}</span>}
                 <span>{name}</span>
               </button>
+              <ThemeSwitch />
+              </div>
               {accountOpen && (
                 <div className="account-menu">
                   <button className="btn" onClick={() => { setSettingsOpen(true); setAccountOpen(false); setMenuOpen(false); }}><IconSettings />Settings</button>
@@ -1477,7 +1511,7 @@ export default function TaizuApp() {
                 const pics = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
                 if (pics.length) { e.preventDefault(); addFiles(pics); }
               }}
-              placeholder={listening ? "Listening…" : section === "image" ? "Describe a picture" : temp ? "Not saved…" : "Ask TAIZU"}
+              placeholder={listening ? "Listening…" : section === "image" ? "Describe it" : temp ? "Not saved…" : "Ask TAIZU"}
               aria-label="Message TAIZU"
               autoComplete="off"
             />
@@ -1523,7 +1557,7 @@ export default function TaizuApp() {
         </section>
       </div>
 
-      <div className="zu-window" style={clipH !== null ? { height: clipH } : undefined}>
+      <div className={`zu-window ${readingUp && started ? "reading" : ""}`} style={clipH !== null ? { height: clipH } : undefined}>
         <Zu
           ref={zuWrap}
           mood={mood}

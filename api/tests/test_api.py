@@ -116,3 +116,47 @@ def test_search_words_leave_out_attached_files():
     from app.main import search_words
     assert search_words('latest price?\n\n[File: secret.pdf]\n"""\nprivate text\n"""') == "latest price?"
     assert search_words("news today") == "news today"
+
+
+def test_picture_plan_only_edits_when_clearly_allowed():
+    from app.picture_plan import read_plan
+    ok = read_plan('```json\n{"real_person": false, "allowed": true, "prompt": "Make the sky purple"}\n```', layer=False)
+    assert ok.prompt == "Make the sky purple" and not ok.refusal
+    assert "photos of people" in read_plan('{"real_person": true, "allowed": true, "prompt": "x"}', layer=False).refusal
+    assert read_plan('{"real_person": false, "allowed": false, "prompt": "x"}', layer=False).refusal
+    assert read_plan('{"allowed": false, "prompt": "x"}', layer=True).refusal
+    for unclear in ("Sure, here you go!", '{"prompt": "x"}', '{"allowed": "yes", "prompt": "x"}', '{"allowed": true, "prompt": "x"}', '{"real_person": false, "allowed": true, "prompt": ""}'):
+        assert read_plan(unclear, layer=False) is None
+    assert read_plan('{"allowed": true, "prompt": "Dark red silk"}', layer=True).prompt == "Dark red silk"
+
+
+def test_picture_request_sends_the_right_things(monkeypatch):
+    import httpx
+    from fastapi.testclient import TestClient
+    from app import images, limits, main, picture_plan
+    sent = []
+
+    async def post(url, headers=None, **kw):
+        sent.append(kw["files"])
+        return httpx.Response(200, json={"result": {"image": "AAAA"}})
+
+    async def plan(wish, pictures, layer, safe, country=None):
+        return picture_plan.Plan(refusal="no") if wish == "bad" else picture_plan.Plan(prompt="Red smoke")
+
+    monkeypatch.setattr(images._client, "post", post)
+    monkeypatch.setattr(images, "available", lambda: True)
+    monkeypatch.setattr(picture_plan, "plan", plan)
+    main.app.dependency_overrides[main.current_user] = lambda: "pic-user"
+    try:
+        c = TestClient(main.app)
+        pic = "data:image/png;base64,iVBORw0KGgo="
+        assert c.post("/image", json={"prompt": "new sky", "pictures": [pic]}).status_code == 200
+        assert sent[-1]["input_image_0"][2] == "image/png" and sent[-1]["prompt"][1] == "Red smoke"
+        assert c.post("/image", json={"prompt": "aesthetic", "pictures": [pic], "layer": True}).status_code == 200
+        assert "input_image_0" not in sent[-1] and "background only" in sent[-1]["prompt"][1]
+        used = sum(v for k, v in limits._counts.items() if k[0] == "pic-user")
+        r = c.post("/image", json={"prompt": "bad", "pictures": [pic]})
+        assert r.status_code == 422 and sum(v for k, v in limits._counts.items() if k[0] == "pic-user") == used
+        assert c.post("/image", json={"prompt": "x", "pictures": ["https://evil.example/a.png"]}).status_code == 422
+    finally:
+        main.app.dependency_overrides.clear()

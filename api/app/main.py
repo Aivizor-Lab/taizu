@@ -3,14 +3,15 @@
 Privacy: chat text is passed to the chosen model and streamed back. It is never written to logs.
 """
 import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 
 from app import config, limits
 from app import auth
@@ -22,7 +23,7 @@ import time
 from app.providers.openai_compat import has_key
 from app.router import smart
 from app.router.smart import route
-from app import guests, images, keys, lean, search
+from app import guests, images, keys, lean, picture_plan, search
 
 app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
 
@@ -102,6 +103,11 @@ def status() -> dict:
 class ImageIn(BaseModel):
     prompt: str = Field(min_length=1, max_length=2000)
     size: Literal["square", "portrait", "landscape"] = "square"
+    # Pictures to change, already shrunk by the browser to under 512x512.
+    pictures: list[Annotated[str, StringConstraints(max_length=1_200_000, pattern=r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$")]] = Field(default_factory=list, max_length=4)
+    layer: bool = False  # the picture is a cut-out: make only a background, the browser puts the cut-out on top
+    safe: bool = False
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
 
 
 @app.get("/key")
@@ -122,9 +128,29 @@ async def make_image(body: ImageIn, user_id: str = Depends(current_user)):
         raise HTTPException(429, f"You've made today's {config.IMAGE_DAILY_LIMIT} images. More tomorrow.")
     if config.FAKE_PROVIDERS:
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        if body.pictures:
+            await asyncio.sleep(0.5)
+            svg = ('<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"><defs><radialGradient id="g"><stop offset="0" stop-color="#3a1030"/>'
+                   '<stop offset="1" stop-color="#0a0a18"/></radialGradient></defs><rect width="1024" height="1024" fill="url(#g)"/></svg>')
+            return {"image": "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode(), "model": "FLUX.2 Klein"}
         return {"image": "data:image/png;base64," + png, "model": "FLUX.2 Klein"}
-    out = await images.make(body.prompt, body.size)
+    prompt = body.prompt
+    if body.pictures:
+        try:
+            plan = await asyncio.wait_for(picture_plan.plan(body.prompt, body.pictures, body.layer, body.safe, body.country), 50)
+        except TimeoutError:
+            plan = None
+        if not plan or plan.refusal:
+            limits.give_back(user_id, False, kind="image")
+            if plan:
+                raise HTTPException(422, plan.refusal)
+            raise HTTPException(503, "TAIZU couldn't look at your picture right now. Please try again in a minute.")
+        prompt = plan.prompt
+        if body.layer:
+            prompt += " Empty background only. No text, no letters, no logo, no symbols, no frame, no people."
+    out = await images.make(prompt, body.size, None if body.layer else body.pictures)
     if not out:
+        limits.give_back(user_id, False, kind="image")
         raise HTTPException(502, "Couldn't make the image right now. Please try again in a minute.")
     return {"image": out[0], "model": out[1]}
 
