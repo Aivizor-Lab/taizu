@@ -72,7 +72,7 @@ class ChatIn(BaseModel):
 
 
 @app.get("/health")
-def health() -> dict:
+async def health() -> dict:  # async: answers even when every worker thread is busy
     return {"status": "ok", "service": "taizu-api", "env": config.APP_ENV}
 
 
