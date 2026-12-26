@@ -28,7 +28,7 @@ export default function Privacy() {
         <li><b>Your memories and settings:</b> what TAIZU remembers about you, your tone, and whether memory is on.</li>
       </ul>
       <p>We do not store pictures you attach or pictures TAIZU makes. Only their name or description stays in the chat.</p>
-      <p>On your device, your browser keeps you signed in and remembers small choices such as Safe mode and the sidebar width.</p>
+      <p>On your device, your browser keeps you signed in and remembers small choices such as light or dark mode, Safe mode and the sidebar width.</p>
 
       <h2>Who sees your messages</h2>
       <p>With each message, the AI provider that answers receives that message, recent messages in the same chat, attached text or pictures, and your saved memories if memory is on. We don&apos;t send your email address.</p>

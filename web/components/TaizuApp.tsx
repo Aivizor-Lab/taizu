@@ -9,6 +9,7 @@ import Sources from "./Sources";
 import { lockVault } from "@/lib/vault";
 import { alreadyKnown, factFromUser, splitMemory } from "@/lib/memory";
 import Preview from "./Preview";
+import { ThemeSwitch } from "./Theme";
 import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT, CANVAS_SAVED_EVENT } from "./Canvas";
 import { canListen, canSpeak, listen, speak } from "@/lib/speech";
 import { makeImage, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
@@ -1076,6 +1077,7 @@ export default function TaizuApp() {
             Try TAIZU AI
           </button>
         </div>
+        <ThemeSwitch className="land-theme" />
         <nav className="land-nav" aria-label="About TAIZU">
           <Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link>
         </nav>
@@ -1133,6 +1135,11 @@ export default function TaizuApp() {
         <div className="signin-wrap" onClick={() => setSettingsOpen(false)}>
           <div className="signin settings" role="dialog" aria-labelledby="settings-title" onClick={(e) => e.stopPropagation()}>
             <h2 id="settings-title">Settings</h2>
+            <section>
+              <h3>Appearance</h3>
+              <p>System follows your device. Your choice is remembered in this browser.</p>
+              <ThemeSwitch labels />
+            </section>
             <section>
               <h3>Tone</h3>
               <p>How TAIZU talks to you.</p>
@@ -1339,9 +1346,12 @@ export default function TaizuApp() {
                 </div>
               )}
             </div>
-          ) : hasBackend ? (
-            <button className="btn" onClick={() => { setGuestDone(false); setAskSignIn(true); }}>Sign in</button>
-          ) : null}
+          ) : (
+            <div className="guest-row">
+              {hasBackend && <button className="btn" onClick={() => { setGuestDone(false); setAskSignIn(true); }}>Sign in</button>}
+              <ThemeSwitch />
+            </div>
+          )}
 
           {modeOpen && (
             <div className="mode-menu" role="radiogroup" aria-label="Mode">
