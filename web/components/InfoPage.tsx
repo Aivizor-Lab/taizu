@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Logo } from "./Logo";
+import { ThemeSwitch } from "./Theme";
 import { CONTACT_EMAIL } from "@/lib/site";
 
 // Frame for plain reading pages: About, Privacy, Terms.
@@ -18,6 +19,7 @@ export default function InfoPage({ title, sub, children }: { title: string; sub?
           {children}
           <nav className="info-nav" aria-label="More pages">
             <Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link>
+            <ThemeSwitch />
           </nav>
         </main>
       </div>

@@ -2,19 +2,6 @@
   "_note": "TAIZU model registry. Edit this file to add, remove or reorder models: no code change needed. Order matters: earlier models are tried first. 'privacy': 'safe' only for providers whose official terms say they do not train on or keep user data. Run `python -m app.check_models` after adding keys to confirm every id exists. 'blocked_regions': EEA_UK_CH means the model is skipped for users there (Gemini's free tier may not serve them). 'first_token_seconds' (optional) is how long to wait for a model to start answering.",
   "models": [
     {
-      "id": "nemotron-ultra",
-      "label": "Nemotron 3 Ultra",
-      "provider": "openrouter",
-      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
-      "privacy": "standard",
-      "best": [
-        "chat",
-        "research",
-        "document"
-      ],
-      "fast": []
-    },
-    {
       "id": "glm53-or",
       "label": "GLM-5.3",
       "provider": "openrouter",
@@ -84,6 +71,19 @@
       ],
       "blocked_regions": "EEA_UK_CH",
       "first_token_seconds": 45
+    },
+    {
+      "id": "nemotron-ultra",
+      "label": "Nemotron 3 Ultra",
+      "provider": "openrouter",
+      "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+      "privacy": "standard",
+      "best": [
+        "chat",
+        "research",
+        "document"
+      ],
+      "fast": []
     },
     {
       "id": "gemini-flash-lite",
