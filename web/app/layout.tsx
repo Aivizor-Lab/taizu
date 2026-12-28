@@ -12,8 +12,8 @@ const inter = Inter({
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "TAIZU AI: one assistant, the right AI model for every question", template: "%s · TAIZU AI" },
-  description: "TAIZU AI by AIVIZOR. Chat, code, make images, search the web and write documents. TAIZU picks the right AI model for every question.",
+  title: { default: "TAIZU AI: a free AI assistant by AIVIZOR", template: "%s · TAIZU AI" },
+  description: "TAIZU AI is a free AI assistant by AIVIZOR. It picks the right AI model for each question. Chat, code, make images, search the web and write documents in one place.",
   applicationName: "TAIZU AI",
   openGraph: { siteName: "TAIZU AI", type: "website" },
   twitter: { card: "summary_large_image" },

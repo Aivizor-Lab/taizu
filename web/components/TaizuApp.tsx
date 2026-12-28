@@ -1110,7 +1110,7 @@ export default function TaizuApp() {
         </div>
         <ThemeSwitch className="land-theme" />
         <nav className="land-nav" aria-label="About TAIZU">
-          <Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link>
+          <Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/aivizor">AIVIZOR</Link>
         </nav>
       </section>
 

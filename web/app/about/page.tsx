@@ -1,16 +1,17 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import InfoPage from "@/components/InfoPage";
 
 export const metadata: Metadata = {
-  title: "About",
-  description: "TAIZU AI is an assistant by AIVIZOR that picks the right AI model for every question. Founded by Muhammad Ali Raza, AI engineer from Pakistan.",
+  title: { absolute: "About TAIZU AI, the free AI assistant by AIVIZOR" },
+  description: "What TAIZU AI does, how it chooses an AI model for each question, what Safe mode means, and who makes it: AIVIZOR, founded by Muhammad Ali Raza.",
   alternates: { canonical: "/about" },
 };
 
 export default function About() {
   return (
     <InfoPage title="About TAIZU AI" sub="One assistant. The right AI model for every question.">
-      <p>Different AI models are good at different things. TAIZU looks at what you ask, sends it to a model that suits it, and moves to another one if the first is slow or busy. You just ask, in any language.</p>
+      <p><b>TAIZU AI is a free AI assistant by AIVIZOR.</b> Different AI models are good at different things. TAIZU looks at what you ask, sends it to a model that suits it, and moves to another one if the first is slow or busy. You just ask, in any language.</p>
       <h2>What you can do</h2>
       <ul>
         <li><b>Chat</b> about anything, attach images, PDFs and text files, and search the web with sources.</li>
@@ -24,8 +25,8 @@ export default function About() {
       <h2>Meet Zu</h2>
       <p>Zu is TAIZU&apos;s mascot, a fennec fox with red glasses. He thinks along with you, opens his laptop when you code and puts on a beret when you paint.</p>
       <h2>Who makes it</h2>
-      <p>TAIZU is a project of <b>AIVIZOR</b>, a brand working on AI and, in the future, smart glasses and gadgets.</p>
-      <p>It was founded by <b>Muhammad Ali Raza</b>, an AI engineer from Pakistan.</p>
+      <p>TAIZU AI is made by <Link href="/aivizor">AIVIZOR</Link>, which builds AI products for everyday problems. TAIZU AI is its first product.</p>
+      <p>AIVIZOR was founded by <b>Muhammad Ali Raza</b>, an AI engineer from Pakistan.</p>
     </InfoPage>
   );
 }
