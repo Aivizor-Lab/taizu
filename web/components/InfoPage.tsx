@@ -3,8 +3,8 @@ import { Logo } from "./Logo";
 import { ThemeSwitch } from "./Theme";
 import { CONTACT_EMAIL } from "@/lib/site";
 
-// Frame for plain reading pages: About, Privacy, Terms.
-export default function InfoPage({ title, sub, children }: { title: string; sub?: string; children: React.ReactNode }) {
+// Frame for plain reading pages: About, Privacy, Terms, AIVIZOR.
+export default function InfoPage({ title, sub, mark, children }: { title: string; sub?: string; mark?: React.ReactNode; children: React.ReactNode }) {
   return (
     <>
       <div className="bg" />
@@ -14,11 +14,12 @@ export default function InfoPage({ title, sub, children }: { title: string; sub?
           <Link href="/" className="btn">Try TAIZU AI</Link>
         </header>
         <main className="share-body info">
+          {mark}
           <h1>{title}</h1>
           {sub && <p className="share-sub">{sub}</p>}
           {children}
           <nav className="info-nav" aria-label="More pages">
-            <Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link>
+            <Link href="/about">About</Link><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link><Link href="/aivizor">AIVIZOR</Link>
             <ThemeSwitch />
           </nav>
         </main>

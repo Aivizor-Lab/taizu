@@ -558,7 +558,8 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .info li::marker { color: var(--quiet); }
 .info b { color: var(--ink); font-weight: 650; }
 .info main a, .info p a, .info li a, .signin p a { color: var(--ink); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: rgb(var(--tint) / 0.4); }
-.info-nav { display: flex; gap: 6px; margin: 40px -12px 0; padding-top: 14px; border-top: 1px solid rgb(var(--tint) / 0.08); }
+.aivizor-mark { display: block; height: 52px; width: auto; margin: 8px 0 26px; color: var(--ink); }
+.info-nav { display: flex; flex-wrap: wrap; gap: 6px; margin: 40px -12px 0; padding-top: 14px; border-top: 1px solid rgb(var(--tint) / 0.08); }
 .delete-box { display: grid; gap: 12px; }
 .delete-box label { display: grid; gap: 6px; font-size: 13.5px; }
 .delete-box input { all: unset; min-height: 42px; padding: 0 12px; border-radius: 12px; font-size: 16px; background: rgb(var(--tint) / 0.05); border: 1px solid rgb(var(--tint) / 0.14); }

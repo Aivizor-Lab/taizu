@@ -1,10 +1,12 @@
-# TAIZU
+# TAIZU AI
 
-TAIZU by AIVIZOR: one assistant, the right AI model for every question.
+**TAIZU AI is a free AI assistant by [AIVIZOR](https://taizu-six.vercel.app/aivizor).** It picks the right AI model for each question.
 
-TAIZU sends every request to the best available AI model through its Smart Router, and wraps it in a liquid-glass interface with Zu, an animated fennec fox who reacts to everything TAIZU does.
+Try it in your browser: **https://taizu-six.vercel.app**
 
-> Status: Phase 1 (Google sign-in and saved chats). Chat replies are samples until Phase 2 connects real models.
+TAIZU AI sends every request to a suitable AI model through its Smart Router, and moves to another one if the first is slow or busy. You can chat, write code and run it beside the chat, make images, search the web with sources, and write documents you can save as Word or PDF. Zu, an animated fennec fox, reacts to what TAIZU AI does.
+
+> Status: live. Answers come from real AI models, listed in `api/app/models.json`.
 
 ## Structure
 
@@ -13,7 +15,7 @@ taizu/
   web/          Website and chat app (Next.js, TypeScript, Tailwind)
     app/        Pages and global styles (liquid-glass design system)
     components/ TaizuApp, Logo, Zu, icons
-    lib/        Preview data (replaced by the Smart Router in Phase 2)
+    lib/        Browser helpers: backend calls, encryption, files, memory, sources
   api/          Backend (Python, FastAPI)
     app/router/     Smart Router: categories, model lists, fallback
     app/providers/  One adapter per AI provider
@@ -47,14 +49,14 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 ## Deploy
 
 - **Website (Vercel):** import this repo and set **Root Directory** to `web`.
-- **Backend (Render):** added in Phase 1, root directory `api`, start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
+- **Backend (Render):** root directory `api`, start command `uvicorn app.main:app --host 0.0.0.0 --port $PORT`.
 
 ## Rules
 
 - API keys and passwords never go in code, commits or chat. They are set only in the Vercel, Render or Supabase dashboards. See `.env.example` for the names.
 - Every AI call goes through the backend, never from the browser.
 
-## Smart Router and Safe mode (Phase 2)
+## Smart Router and Safe mode
 
 - Models live in `api/app/models.json`. Add, remove or reorder models there; no code change is needed. After adding keys, run `python -m app.check_models` in `api/` to confirm every model id exists.
 - **Best / Fast**: the router tries the top model for the category, then the next one if it is slow or fails. If a model stops mid-answer, the next one continues the same answer.
@@ -64,7 +66,7 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 
 ## Public pages, privacy and SEO
 
-- Pages: `/about`, `/privacy`, `/terms`. When providers or stored data change, update `web/app/privacy/page.tsx` too.
+- Pages: `/about`, `/aivizor`, `/privacy`, `/terms`. The facts search engines read (names, links, descriptions) are in `web/lib/site.ts`. When providers or stored data change, update `web/app/privacy/page.tsx` too.
 - Vercel settings (optional): `NEXT_PUBLIC_SITE_URL` (after buying a domain) and `NEXT_PUBLIC_CONTACT_EMAIL` (shown on Privacy and Terms). With a new domain, also add it to `ALLOWED_ORIGINS` in Render and to the redirect URLs in Supabase.
 - Account deletion and the profile lock-down need `supabase/migrations/0004_account_privacy.sql`.
 
