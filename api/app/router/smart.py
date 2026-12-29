@@ -19,6 +19,7 @@ _cooldown: dict[str, float] = {}  # model id -> time it may be tried again
 _strikes: dict[str, int] = {}  # model id -> failures in a row
 last_error: dict[str, str] = {}  # model id -> short reason (never chat text)
 PROVEN_FOR = 1800  # a model that finished an answer this recently is trusted when another one fails
+PATIENCE = 8  # Best tries models in order of answer quality; after this many seconds without a word, a sure one comes next
 _answered: dict[str, float] = {}  # model id -> time of its last finished answer
 
 SYSTEM = (
@@ -35,6 +36,8 @@ SYSTEM = (
     "ask them to attach the picture and say what to change, for example: change the background to soft red smoke."
 )
 CONTINUE = "Your previous answer was cut off. Continue it exactly where it stopped. Do not repeat anything or mention the cut."
+
+HOSTS = {"cloudflare": "Cloudflare", "groq": "Groq"}  # shown in Safe mode, where it matters who runs the model
 
 StreamFn = Callable[[str, str, list[dict], bool], AsyncIterator[str]]
 
@@ -58,8 +61,8 @@ def _done(m: Model) -> None:
 
 
 def _sure_first(models: list[Model]) -> list[Model]:
-    """After a failure the user has already waited, so the next model should be one that works:
-    first those that answered recently, then the steady ones, each in their usual order."""
+    """For a user who has waited long enough: first the models that answered recently, then the steady ones,
+    each in their usual order."""
     now = time.monotonic()
     return sorted(models, key=lambda m: (now - _answered.get(m.id, -PROVEN_FOR) >= PROVEN_FOR, not m.steady))
 
@@ -77,21 +80,27 @@ async def route(messages: list[dict], category: str, mode: str, safe: bool, tone
     answer = ""
     used: Model | None = None
     left = candidates(category, mode, safe, models, country)
+    asked = time.monotonic()
     while left:
-        if used:
+        # Best is for the best answer: a model that refuses at once costs no time, so the next best one is asked.
+        if used and (mode == "fast" or time.monotonic() - asked > PATIENCE):
             left = _sure_first(left)
         m = left.pop(0)
         if not _ready(m, check_keys=stream_fn is provider_stream):
             continue
         msgs = convo if not answer else [*convo, {"role": "assistant", "content": answer}, {"role": "user", "content": CONTINUE}]
-        yield {"type": "switch" if used else "model", "model": m.label, "id": m.id, "safe": m.privacy == "safe"}
+        chosen = {"type": "switch" if used else "model", "model": m.label, "id": m.id, "safe": m.privacy == "safe"}
+        yield {**chosen, "host": HOSTS.get(m.provider, m.provider)} if safe else chosen
         used = m
         gen = stream_fn(m.provider, m.model, msgs, safe or m.no_retention).__aiter__()
         try:
             # Thinking chunks ("") count as signs of life for the first-token timer.
             picture = _has_image(msgs)
             word_by = time.monotonic() + (FIRST_WORD_CODE if category == "code" or picture else FIRST_WORD)
-            first = await asyncio.wait_for(gen.__anext__(), max(m.first_token, FIRST_SIGN_IMAGE) if picture else FIRST_SIGN)
+            wait = max(m.first_token, FIRST_SIGN_IMAGE) if picture else max(m.start, FIRST_SIGN)
+            if _strikes.get(m.id) and not picture:
+                wait = max(wait * 0.6, FIRST_SIGN)  # it failed last time: a shorter chance until it answers again
+            first = await asyncio.wait_for(gen.__anext__(), wait)
             spoke = bool(first)
             if first:
                 answer += first

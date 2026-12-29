@@ -3,7 +3,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from app.providers.openai_compat import PROVIDERS
+from app.providers.openai_compat import EFFORT, PROVIDERS
 
 # European Economic Area, United Kingdom and Switzerland.
 EEA_UK_CH = frozenset(
@@ -23,6 +23,7 @@ class Model:
     fast: tuple[str, ...] = field(default_factory=tuple)
     blocked: frozenset[str] = frozenset()
     first_token: int = 20
+    start: int = 0  # seconds to wait for the first word of a text answer, for models that think silently (0: the usual)
     steady: bool = False  # rarely busy: a good second choice when another model fails
     no_retention: bool = False  # OpenRouter only: always ask for hosts that keep nothing and never train
 
@@ -36,9 +37,11 @@ def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
         if m["privacy"] not in ("safe", "standard"):
             raise ValueError(f"privacy must be safe or standard for {m['id']}")
         blocked = REGION_SETS[m["blocked_regions"]] if m.get("blocked_regions") else frozenset()
+        if m.get("effort"):
+            EFFORT[m["model"]] = m["effort"]
         out.append(Model(m["id"], m["label"], m["provider"], m["model"], m["privacy"],
                          tuple(m.get("best", [])), tuple(m.get("fast", [])), blocked,
-                         int(m.get("first_token_seconds", 20)),
+                         int(m.get("first_token_seconds", 20)), int(m.get("start_seconds", 0)),
                          bool(m.get("steady")), bool(m.get("no_retention"))))
     return out
 

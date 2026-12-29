@@ -31,13 +31,15 @@ def _has_image(messages: list[dict]) -> bool:
 
 
 # name -> (url builder, env var with the key, extra body for every request)
+# max_tokens also counts thinking, so models that think get more room or long answers are cut off.
 PROVIDERS: dict[str, tuple] = {
-    "openrouter": (lambda: "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", {}),
-    "zai": (lambda: "https://api.z.ai/api/paas/v4/chat/completions", "ZAI_API_KEY", {}),
+    "openrouter": (lambda: "https://openrouter.ai/api/v1/chat/completions", "OPENROUTER_API_KEY", {"max_tokens": 12000}),
+    "zai": (lambda: "https://api.z.ai/api/paas/v4/chat/completions", "ZAI_API_KEY", {"max_tokens": 12000}),
     "groq": (lambda: "https://api.groq.com/openai/v1/chat/completions", "GROQ_API_KEY", {}),
     "cloudflare": (_cf_url, "CLOUDFLARE_API_TOKEN", {}),
-    "gemini": (lambda: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", {"reasoning_effort": "low"}),
+    "gemini": (lambda: "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "GEMINI_API_KEY", {"reasoning_effort": "low", "max_tokens": 12000}),
 }
+EFFORT: dict[str, str] = {}  # model -> how much it thinks, from models.json ("effort")
 
 _client = httpx.AsyncClient(timeout=httpx.Timeout(connect=8, read=40, write=20, pool=8))
 
@@ -48,8 +50,10 @@ def _reason(status: int, body: str) -> str:
         return "HTTP 404: blocked by the OpenRouter privacy setting"
     if status == 429:
         low = body.lower()
-        if "per-day" in low:
+        if "per-day" in low or "perday" in low:
             return "HTTP 429: free daily limit used up"
+        if "perminute" in low:
+            return "HTTP 429: too many requests at once"
         if "insufficient balance" in low:
             return "HTTP 429: the provider wants a paid balance"
         if "upstream" in low or "overloaded" in low:
@@ -70,6 +74,8 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
         raise ProviderError(f"{provider}: no key", cooldown=3600)
     # max_tokens: some providers (Cloudflare) cut answers short without it.
     body = {"model": model, "messages": messages, "stream": True, "max_tokens": 4096, **extra}
+    if model in EFFORT:
+        body["reasoning_effort"] = EFFORT[model]
     if provider == "openrouter":
         # Safe mode, and models marked no_retention: only hosts that keep nothing and never train on prompts.
         body["provider"] = {"data_collection": "deny", "zdr": True} if safe else {"allow_fallbacks": True}
@@ -83,9 +89,13 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
     try:
         async with _client.stream("POST", url, json=body, headers=headers) as r:
             if r.status_code != 200:
-                reason = _reason(r.status_code, (await r.aread())[:2000].decode("utf-8", "replace"))
+                reason = _reason(r.status_code, (await r.aread())[:6000].decode("utf-8", "replace"))
                 # 429: out of quota for now. 404: model id changed. Others: short pause.
                 cool = {429: 600, 402: 3600, 404: 3600, 401: 3600, 403: 3600}.get(r.status_code, 60)
+                if "daily limit" in reason:
+                    cool = 3600
+                elif "at once" in reason:
+                    cool = 60  # a per-minute limit: ready again soon
                 raise ProviderError(f"{provider}/{model}: {reason}", cooldown=cool)
             async for line in r.aiter_lines():
                 if not line.startswith("data:"):

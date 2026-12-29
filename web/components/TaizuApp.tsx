@@ -55,7 +55,7 @@ const ZU_HIDDEN_KEY = "taizu-zu-hidden";
 const SAFE_KEY = "taizu-safe-mode";
 const SIDE_KEY = "taizu-sidebar-width";
 const SIDE_MIN = 220, SIDE_MAX = 420, SIDE_DEFAULT = 272;
-const SAFE_PREVIEW_MODEL = "GLM-5.3";
+const SAFE_PREVIEW_MODEL = "gpt-oss-120b on Cloudflare"; // what Safe mode asks first (api/app/models.json)
 // Visitors can try one message a day before signing in. It moves into their account when they do.
 const GUEST_USED_KEY = "taizu-guest-day";
 const GUEST_CHAT_KEY = "taizu-guest-chat";
@@ -510,7 +510,7 @@ export default function TaizuApp() {
     try { localStorage.setItem(SAFE_KEY, on ? "1" : "0"); } catch {}
     window.dispatchEvent(new Event(SAFE_EVENT));
     setNotice(on
-      ? "Safe mode is on. TAIZU only uses AI providers whose terms say they don't train on your chats. Answers may be a little slower."
+      ? "Safe mode is on. Your chat goes only to Cloudflare, or to Groq as a backup. Their terms say they don't train on it."
       : "Safe mode is off. TAIZU uses the best available model for each question.");
     if (on) { setModelFade(true); setTimeout(() => { setModel(SAFE_PREVIEW_MODEL); setModelFade(false); }, 250); }
     else showModel("chat");
@@ -582,7 +582,7 @@ export default function TaizuApp() {
     const hasImage = attached.some((f) => f.kind === "image");
     const cat: Category = hasImage ? "research" : section === "code" ? "code" : detectCategory(text);
     const m = safe ? SAFE_PREVIEW_MODEL : showModel(cat);
-    const mode = fast ? "fast" : "best";
+    const mode = fast && !safe ? "fast" : "best"; // Safe mode has no Best or Fast inside it
     setRole(ZU_ROLE[cat]);
     setMood("thinking");
     const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
@@ -652,10 +652,12 @@ export default function TaizuApp() {
           else if (ev.type === "notice") { patch({ searching: false }); setNotice(ev.message); }
           else if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
           else if (ev.type === "model" || ev.type === "switch") {
-            used = ev.model;
-            patch({ model: ev.model });
+            // In Safe mode it matters who runs the model, so the badge says it.
+            const shown = ev.host ? `${ev.model} on ${ev.host}` : ev.model;
+            used = shown;
+            patch({ model: shown });
             setModelFade(true);
-            setTimeout(() => { setModel(ev.model); setModelFade(false); }, 250);
+            setTimeout(() => { setModel(shown); setModelFade(false); }, 250);
           } else if (ev.type === "delta") {
             if (!reply) setMood("idle");
             reply += ev.text;
@@ -1526,7 +1528,7 @@ export default function TaizuApp() {
               title={safe ? "Safe mode on" : "Safe mode"}
               onClick={toggleSafe}
             >
-              <IconShield />
+              <IconShield />{safe && <span>Safe mode</span>}
             </button>
             <button
               type="button"
@@ -1549,7 +1551,7 @@ export default function TaizuApp() {
                   <button key={v} type="button" aria-pressed={imgSize === v} aria-label={t} title={t} onClick={() => setImgSize(v)}>{l}</button>
                 ))}
               </div>
-            ) : (
+            ) : safe ? null : (
               <div className="seg" role="group" aria-label="Mode">
                 <button type="button" aria-pressed={!fast} onClick={() => setMode(false)}>Best</button>
                 <button type="button" aria-pressed={fast} onClick={() => setMode(true)}>Fast</button>

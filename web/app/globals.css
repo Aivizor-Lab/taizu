@@ -331,6 +331,10 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 
 /* Safe mode */
 .safe-toggle.on { color: var(--ink); background: rgb(var(--tint) / 0.1); box-shadow: 0 0 16px rgb(var(--tint) / calc(0.16 * var(--halo))); }
+/* On, the shield says its name: Safe is a mode of its own, so Best and Fast are not shown beside it. */
+.bar .ic.safe-toggle.on { width: auto; padding: 0 14px 0 12px; gap: 8px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+@media (max-width: 760px) { .bar .ic.safe-toggle.on { padding: 0 11px 0 9px; gap: 5px; } }
+@media (max-width: 420px) { .bar .ic.safe-toggle.on { width: 36px; padding: 0; } .bar .ic.safe-toggle.on span { display: none; } }
 .bar:has(.safe-toggle.on) { box-shadow: 0 0 0 1px rgb(var(--tint) / calc(0.12 * var(--halo))), 0 0 28px rgb(var(--tint) / calc(0.06 * var(--halo))); }
 .model-btn.safe svg.i { width: 18px; height: 18px; flex: none; }
 .badge svg.i { width: 13px; height: 13px; }
