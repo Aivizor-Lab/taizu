@@ -11,7 +11,7 @@ from app.providers.openai_compat import ProviderError, has_key
 from app.providers.openai_compat import stream as provider_stream
 from app.registry import Model, candidates
 
-FIRST_SIGN = 10  # seconds a model gets to show any sign of life (thinking counts)
+FIRST_SIGN = 6  # seconds a model gets to show any sign of life (thinking counts)
 FIRST_WORD = 25  # seconds it gets to show the first word; code may think for longer
 FIRST_WORD_CODE = 60
 FIRST_SIGN_IMAGE = 30

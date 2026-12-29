@@ -294,6 +294,9 @@ export default function TaizuApp() {
     if (wantsHidden) setTimeout(hideZu, still() ? 0 : 1500);
   }, [moveZu, hideZu]);
 
+  // The free server sleeps when idle. Wake it while the visitor is still on the home page, not when they press Try.
+  useEffect(() => { warmUp(); }, []);
+
   // Place Zu on first paint and keep it in place on resize.
   useEffect(() => {
     moveZu("button", false);
