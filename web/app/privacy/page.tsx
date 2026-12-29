@@ -40,7 +40,7 @@ export default function Privacy() {
       <ul>
         <li><b>Pictures</b> are made by Cloudflare Workers AI from your description. When you ask TAIZU to change a picture, an AI provider first looks at a small copy of it to understand your request, and Cloudflare Workers AI makes the new one. In Safe mode only Cloudflare Workers AI sees it.</li>
         <li><b>Web search:</b> when TAIZU searches, up to the first 400 characters of what you typed go to Tavily. Some questions, such as news, prices or facts about people and places, start a search by themselves unless Safe mode is on. To avoid repeating a search, our server keeps the search words and results in memory for up to 30 minutes, without your name.</li>
-        <li><b>Voice typing</b> uses your browser&apos;s own feature. Some browsers send the sound to their maker.</li>
+        <li><b>Voice typing</b> uses your browser&apos;s own feature. Some browsers send the sound to their maker. To draw the moving wave, TAIZU also reads how loud the microphone is, only inside your browser. It never records or sends that sound.</li>
         <li><b>Hosting:</b> Supabase holds the database and sign-in, Render runs our server, and Vercel serves the website. They process technical data such as your IP address. We use your country, taken from your IP address by Vercel, only to skip models that aren&apos;t offered there.</li>
       </ul>
       <p>These companies may process data outside your country.</p>
