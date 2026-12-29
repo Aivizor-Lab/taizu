@@ -15,6 +15,25 @@ export function canListen(): boolean {
   return Boolean(w.SpeechRecognition || w.webkitSpeechRecognition);
 }
 
+// The browser has to be told which language it will hear. The last choice is remembered on this device.
+const LANG_KEY = "taizu-voice-language";
+const LANGS = ["en-US", "ur-PK", "hi-IN", "ar-SA", "bn-BD", "fa-IR", "id-ID", "tr-TR", "es-ES", "fr-FR", "de-DE", "pt-BR", "ru-RU", "zh-CN", "ja-JP", "ko-KR"];
+export function voiceLanguage(): string {
+  try { const saved = localStorage.getItem(LANG_KEY); if (saved) return saved; } catch {}
+  const own = navigator.language || "en-US";
+  return LANGS.includes(own) ? own : LANGS.find((l) => l.split("-")[0] === own.split("-")[0]) ?? own;
+}
+export function saveVoiceLanguage(lang: string) { try { localStorage.setItem(LANG_KEY, lang); } catch {} }
+/** Languages to choose from, each by its own name. */
+export function voiceLanguages(): [string, string][] {
+  const now = voiceLanguage();
+  return (LANGS.includes(now) ? LANGS : [now, ...LANGS]).map((l) => {
+    let name = l;
+    try { name = new Intl.DisplayNames([l], { type: "language" }).of(l.split("-")[0]) ?? l; } catch {}
+    return [l, name.charAt(0).toLocaleUpperCase(l) + name.slice(1)];
+  });
+}
+
 const BANDS = 32;
 // A second look at the microphone, only to draw the wave. Phones allow one listener at a time, so not there.
 const canHear = () => "userAgentData" in navigator && !/Android|Mobile/i.test(navigator.userAgent) && Boolean(navigator.mediaDevices?.getUserMedia);
@@ -75,11 +94,11 @@ function hearing() {
 export type Ear = { stop: () => void; cancel: () => void; sound: () => Sound };
 
 /** Starts voice typing. onText gets the words that are sure, and the ones still being worked out. */
-export function listen(onText: (sure: string, maybe: string) => void, onEnd: (error?: string) => void): Ear {
+export function listen(lang: string, onText: (sure: string, maybe: string) => void, onEnd: (error?: string) => void): Ear {
   const w = window as unknown as Record<string, new () => Rec>;
   const R = w.SpeechRecognition || w.webkitSpeechRecognition;
   const rec = new R(), mic = hearing();
-  rec.lang = navigator.language || "en-US";
+  rec.lang = lang;
   rec.interimResults = true;
   rec.continuous = canHear(); // on phones each pause ends it: their version repeats words otherwise
   let sure = "", quiet = 0, over = false;

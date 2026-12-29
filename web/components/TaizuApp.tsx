@@ -306,7 +306,10 @@ export default function TaizuApp() {
     };
     place();
     window.addEventListener("resize", place);
-    return () => window.removeEventListener("resize", place);
+    // The headline's typeface arrives a moment later and moves the glasses a little.
+    const hero = new ResizeObserver(place);
+    if (!started && bigLogo.current?.parentElement) hero.observe(bigLogo.current.parentElement);
+    return () => { window.removeEventListener("resize", place); hero.disconnect(); };
   }, [started, section, inChat, busy]);
 
   // The free server sleeps when idle. Wake it while the visitor is still on the home page, not when they press Try.
@@ -813,7 +816,7 @@ export default function TaizuApp() {
           .then(refreshChats).catch(() => {});
       }
     } catch (e) {
-      patch({ text: e instanceof Error ? e.message : "Couldn't make the image.", failed: true, streaming: false });
+      patch({ text: e instanceof Error ? e.message : "Couldn't make the image.", failed: true, streaming: false, model: undefined });
       setMood("failed");
     }
     setBusy(false);
@@ -1161,10 +1164,7 @@ export default function TaizuApp() {
 
   return (
     <>
-      <div className="bg" data-section={started ? section : "chat"} aria-hidden="true">
-        <i className="bg-code" />
-        <i className="bg-image" />
-      </div>
+      <div className="bg" data-section={started ? section : "chat"} aria-hidden="true" />
 
       <section className={`landing ${started ? "gone" : ""}`} aria-hidden={started}>
         <div className="hero">

@@ -134,6 +134,7 @@ export class Light {
   private fly = 0; // 1 while the glasses fly towards the visitor
   private born = 0;
   private touched = 0; // when someone last moved: the home page rests after a minute alone
+  private look = { x: 0, y: 0 }; // the glasses lean towards the pointer, -1 to 1
   private calmly = matchMedia("(prefers-reduced-motion: reduce)");
   private drop: (() => void)[] = [];
 
@@ -171,7 +172,11 @@ export class Light {
     const theme = new MutationObserver(() => this.wake());
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const vis = () => (document.hidden ? this.sleep() : this.wake());
-    const here = () => { this.touched = performance.now(); if (this.scene.hero) this.wake(); };
+    const here = (e?: Event) => {
+      this.touched = performance.now();
+      if (e instanceof PointerEvent && e.pointerType === "mouse") this.look = { x: (e.clientX / innerWidth) * 2 - 1, y: (e.clientY / innerHeight) * 2 - 1 };
+      if (this.scene.hero) this.wake();
+    };
     here();
     for (const e of ["pointermove", "pointerdown", "keydown", "focus"]) window.addEventListener(e, here, { passive: true });
     const lost = (e: Event) => { e.preventDefault(); this.stop(); delete document.documentElement.dataset.light; };
@@ -230,9 +235,11 @@ export class Light {
   private words: WebGLTexture | null = null;
   private wordTexture() {
     const { gl } = this, c = document.createElement("canvas");
-    c.width = STRIP_W;
-    c.height = STRIP_H;
+    const fits = Math.min(1, gl.getParameter(gl.MAX_TEXTURE_SIZE) / STRIP_W); // some old phones allow only half of it
+    c.width = STRIP_W * fits;
+    c.height = STRIP_H * fits;
     const g = c.getContext("2d")!;
+    g.scale(fits, fits);
     const family = getComputedStyle(document.documentElement).getPropertyValue("--font-display") || "sans-serif";
     g.fillStyle = "#fff";
     g.textBaseline = "middle";
@@ -288,7 +295,7 @@ export class Light {
     const day = document.documentElement.dataset.theme === "light" ? 1 : 0;
     const big = Math.max(w * 1.1, Math.min(h * 0.9, w * 1.72)) / 160;
     const goal = s.hero
-      ? { cx: s.hero.left + s.hero.width / 2, cy: s.hero.top + s.hero.height / 2, k: s.hero.width / 160 }
+      ? { cx: s.hero.left + s.hero.width / 2 + this.look.x * 16, cy: s.hero.top + s.hero.height / 2 + this.look.y * 9, k: s.hero.width / 160 }
       : { cx: s.seat?.x ?? w / 2, cy: (s.seat?.y ?? h) + big * (8.6 + s.calm * 13), k: big };
     const hue = COLORS[s.section];
     const target = { glass: s.hero ? 1 : 0, words: s.hero ? 1 : 0, calm: s.calm, rims: s.hero ? 0 : 1, busy: s.busy ? 1 : 0, day, grid: s.section === "code" && !s.hero ? 1 : 0 };
@@ -311,7 +318,7 @@ export class Light {
     };
     go("glass", this.fly ? 3.2 : 8); go("words", 6); go("calm", 3); go("rims", 2.6); go("busy", 4); go("day", 9); go("grid", 5);
     // Flying through the glasses: they grow faster and faster, then settle as the large rims.
-    const pull = s.hero ? 14 : this.fly ? 3.4 : 9;
+    const pull = s.hero ? 5 : this.fly ? 3.4 : 9;
     for (const key of ["cx", "cy"] as const) { n[key] = ease(n[key], goal[key], dt, pull); if (Math.abs(n[key] - goal[key]) > 0.3) moving = true; else n[key] = goal[key]; }
     n.k = Math.exp(ease(Math.log(n.k), Math.log(goal.k), dt, pull));
     if (Math.abs(n.k / goal.k - 1) > 0.002) moving = true; else { n.k = goal.k; this.fly = 0; }

@@ -6,7 +6,7 @@ let count = 0;
 
 /** Turns el into glass until the returned function is called. It follows the element's size. */
 export function glassEdge(el: HTMLElement, edge = 18, bend = 46, blur = 9): () => void {
-  if (!canBend()) return () => {};
+  if (!canBend() || matchMedia("(prefers-reduced-transparency: reduce)").matches) return () => {};
   const id = `glass-${++count}`;
   let svg: SVGSVGElement | null = null, was = "", timer = 0;
   const make = () => {
