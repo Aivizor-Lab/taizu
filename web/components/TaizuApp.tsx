@@ -1717,7 +1717,10 @@ function SmoothAnswer({ text, live, onGrow }: { text: string; live: boolean; onG
   const [shown, setShown] = useState(() => (live ? 0 : text.length));
   const target = useRef(text.length);
   useEffect(() => { target.current = text.length; }, [text]);
-  const behind = shown < text.length;
+  // Once an answer has been shown to its end, a later change (an edit in the Canvas) appears at once.
+  const [whole, setWhole] = useState(!live);
+  if (!whole && !live && shown >= text.length) setWhole(true);
+  const behind = !whole && shown < text.length;
   useEffect(() => {
     if (!behind) return;
     let raf = 0;
