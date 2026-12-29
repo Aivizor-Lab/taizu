@@ -7,6 +7,7 @@
       "provider": "openrouter",
       "model": "z-ai/glm-5.3:free",
       "privacy": "standard",
+      "no_retention": true,
       "best": [
         "code",
         "chat",
@@ -78,11 +79,7 @@
       "provider": "openrouter",
       "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
       "privacy": "standard",
-      "best": [
-        "chat",
-        "research",
-        "document"
-      ],
+      "best": [],
       "fast": []
     },
     {
@@ -134,6 +131,7 @@
       "provider": "cloudflare",
       "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
       "privacy": "safe",
+      "steady": true,
       "best": [
         "vision"
       ],
@@ -147,6 +145,7 @@
       "provider": "cloudflare",
       "model": "@cf/openai/gpt-oss-120b",
       "privacy": "safe",
+      "steady": true,
       "best": [
         "chat",
         "research",
@@ -166,6 +165,7 @@
       "provider": "groq",
       "model": "openai/gpt-oss-120b",
       "privacy": "safe",
+      "steady": true,
       "best": [
         "chat",
         "research",

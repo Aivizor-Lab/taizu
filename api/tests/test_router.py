@@ -88,3 +88,39 @@ def test_silent_model_is_left_for_the_next_one(monkeypatch):
     assert ev[-1] == {"type": "done", "model": "Model B"}
     assert smart.last_error["a"] == "too slow to start"
     assert not smart._ready(M[0], check_keys=False)  # the next message skips it for a while
+
+
+def test_after_a_failure_a_model_that_works_comes_next():
+    async def fn(p, model, msgs, safe):
+        tried.append(model)
+        if model in ("a", "b"):
+            raise ProviderError("busy")
+        yield "hi"
+    models = [*M[:2], registry.Model("c", "Model C", "zai", "c", "standard", ("chat",), ()),
+              registry.Model("s", "Safe S", "cloudflare", "s", "safe", ("chat",), ("chat",), steady=True)]
+    ask = lambda: run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, models=models))
+    smart._answered.clear()
+    tried = []
+    ask()
+    assert tried == ["a", "s"]  # nothing proven yet: straight to the steady one, not through b and c
+    smart._cooldown.clear()
+    smart._answered.clear()
+    smart._answered["c"] = smart.time.monotonic()
+    tried = []
+    ask()
+    assert tried == ["a", "c"]  # c answered recently, so it is trusted
+    smart._answered.clear()
+
+
+def test_no_retention_is_asked_for_in_normal_mode():
+    seen = {}
+    async def fn(p, model, msgs, safe):
+        seen[model] = safe
+        if model == "a":
+            raise ProviderError("busy")
+        yield "hi"
+    models = [registry.Model("a", "Model A", "openrouter", "a", "standard", ("chat",), (), no_retention=True), M[1]]
+    run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, models=models))
+    assert seen == {"a": True, "b": False}
+    real = {m.id: m for m in registry.MODELS}
+    assert real["glm53-or"].no_retention and any(m.steady for m in registry.MODELS)

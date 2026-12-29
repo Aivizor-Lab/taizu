@@ -71,7 +71,7 @@ async def stream(provider: str, model: str, messages: list[dict], safe: bool) ->
     # max_tokens: some providers (Cloudflare) cut answers short without it.
     body = {"model": model, "messages": messages, "stream": True, "max_tokens": 4096, **extra}
     if provider == "openrouter":
-        # Never route to providers that may train on or publish prompts.
+        # Safe mode, and models marked no_retention: only hosts that keep nothing and never train on prompts.
         body["provider"] = {"data_collection": "deny", "zdr": True} if safe else {"allow_fallbacks": True}
     headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
     if provider == "openrouter":

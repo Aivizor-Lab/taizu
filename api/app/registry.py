@@ -23,6 +23,8 @@ class Model:
     fast: tuple[str, ...] = field(default_factory=tuple)
     blocked: frozenset[str] = frozenset()
     first_token: int = 20
+    steady: bool = False  # rarely busy: a good second choice when another model fails
+    no_retention: bool = False  # OpenRouter only: always ask for hosts that keep nothing and never train
 
 
 def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
@@ -36,7 +38,8 @@ def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
         blocked = REGION_SETS[m["blocked_regions"]] if m.get("blocked_regions") else frozenset()
         out.append(Model(m["id"], m["label"], m["provider"], m["model"], m["privacy"],
                          tuple(m.get("best", [])), tuple(m.get("fast", [])), blocked,
-                         int(m.get("first_token_seconds", 20))))
+                         int(m.get("first_token_seconds", 20)),
+                         bool(m.get("steady")), bool(m.get("no_retention"))))
     return out
 
 
