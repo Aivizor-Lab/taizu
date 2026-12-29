@@ -47,6 +47,12 @@ const components: Components = {
       </a>
     );
   },
+  // Never load a picture by itself: a page or file with hidden instructions could make an answer send
+  // the user's details out in a picture's address. The user can still open it.
+  img: ({ src, alt }) => {
+    const label = alt?.trim() || "Picture";
+    return typeof src === "string" && src ? <a href={src} target="_blank" rel="noopener noreferrer nofollow" title={src}>{label} ↗</a> : <>{label}</>;
+  },
   table: ({ children }) => <div className="md-table" tabIndex={0} role="region" aria-label="Table"><table>{children}</table></div>,
 };
 

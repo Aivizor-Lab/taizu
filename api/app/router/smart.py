@@ -18,6 +18,8 @@ FIRST_SIGN_IMAGE = 30
 _cooldown: dict[str, float] = {}  # model id -> time it may be tried again
 _strikes: dict[str, int] = {}  # model id -> failures in a row
 last_error: dict[str, str] = {}  # model id -> short reason (never chat text)
+PROVEN_FOR = 1800  # a model that finished an answer this recently is trusted when another one fails
+_answered: dict[str, float] = {}  # model id -> time of its last finished answer
 
 SYSTEM = (
     "You are TAIZU, an AI assistant. Answer in the language the user writes in, and match their style "
@@ -49,6 +51,19 @@ def _rest(m: Model, seconds: int, why: str) -> None:
     last_error[m.id] = why
 
 
+def _done(m: Model) -> None:
+    _answered[m.id] = time.monotonic()
+    last_error.pop(m.id, None)
+    _strikes.pop(m.id, None)
+
+
+def _sure_first(models: list[Model]) -> list[Model]:
+    """After a failure the user has already waited, so the next model should be one that works:
+    first those that answered recently, then the steady ones, each in their usual order."""
+    now = time.monotonic()
+    return sorted(models, key=lambda m: (now - _answered.get(m.id, -PROVEN_FOR) >= PROVEN_FOR, not m.steady))
+
+
 def _ready(m: Model, check_keys: bool) -> bool:
     return _cooldown.get(m.id, 0) <= time.monotonic() and (not check_keys or has_key(m.provider))
 
@@ -61,13 +76,17 @@ async def route(messages: list[dict], category: str, mode: str, safe: bool, tone
     convo = [{"role": "system", "content": system}, *messages]
     answer = ""
     used: Model | None = None
-    for m in candidates(category, mode, safe, models, country):
+    left = candidates(category, mode, safe, models, country)
+    while left:
+        if used:
+            left = _sure_first(left)
+        m = left.pop(0)
         if not _ready(m, check_keys=stream_fn is provider_stream):
             continue
         msgs = convo if not answer else [*convo, {"role": "assistant", "content": answer}, {"role": "user", "content": CONTINUE}]
         yield {"type": "switch" if used else "model", "model": m.label, "id": m.id, "safe": m.privacy == "safe"}
         used = m
-        gen = stream_fn(m.provider, m.model, msgs, safe).__aiter__()
+        gen = stream_fn(m.provider, m.model, msgs, safe or m.no_retention).__aiter__()
         try:
             # Thinking chunks ("") count as signs of life for the first-token timer.
             picture = _has_image(msgs)
@@ -85,9 +104,8 @@ async def route(messages: list[dict], category: str, mode: str, safe: bool, tone
                 spoke = True
                 answer += piece
                 yield {"type": "delta", "text": piece}
+            _done(m)
             yield {"type": "done", "model": m.label}
-            last_error.pop(m.id, None)
-            _strikes.pop(m.id, None)
             return
         except StopAsyncIteration:
             if answer:
