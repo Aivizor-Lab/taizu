@@ -9,7 +9,7 @@ type LogoProps = SVGProps<SVGSVGElement> & { weight?: number; glow?: boolean };
 export function Logo({ weight = 7, glow = true, className = "", ...rest }: LogoProps) {
   return (
     <svg viewBox="0 0 160 80" className={`logo ${glow ? "glow" : ""} ${className}`} {...rest}>
-      <path d={LOGO_PATH} strokeWidth={weight} />
+      <path d={LOGO_PATH} strokeWidth={weight} pathLength={100} />
     </svg>
   );
 }

@@ -1,0 +1,79 @@
+"use client";
+
+import { useEffect, useRef, useState, type Ref } from "react";
+import LivingLine from "./LivingLine";
+import { IconCheck, IconSend } from "./icons";
+import { listen, type Ear } from "@/lib/speech";
+import type { LineTone, Sound } from "@/lib/line";
+import { glassEdge } from "@/lib/glass";
+import { setLight } from "@/lib/light";
+
+const SILENCE: Sound = { level: 0, bands: [] };
+const clock = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+
+type Props = {
+  tone: LineTone;
+  /** The heard text. send: true when it should go out at once. */
+  onDone: (text: string, send: boolean) => void;
+  onCancel: (problem?: string) => void;
+  ref?: Ref<HTMLDivElement>;
+};
+
+/** Listening: TAIZU's glasses open into the wave of your voice, and the words appear as they are heard. */
+export default function Voice({ tone, onDone, onCancel, ref }: Props) {
+  const [sure, setSure] = useState("");
+  const [maybe, setMaybe] = useState("");
+  const [seconds, setSeconds] = useState(0);
+  const ear = useRef<Ear | null>(null);
+  const card = useRef<HTMLDivElement | null>(null);
+  const said = useRef("");
+  const send = useRef(false);
+  const act = useRef({ onDone, onCancel });
+  useEffect(() => { act.current = { onDone, onCancel }; });
+
+  useEffect(() => {
+    let gone = false;
+    try {
+      ear.current = listen(
+        (a, b) => { said.current = `${a} ${b}`.trim(); setSure(a); setMaybe(b); },
+        (error) => {
+          if (gone) return;
+          const text = said.current;
+          if (error === "not-allowed" || error === "service-not-allowed") act.current.onCancel("Allow the microphone in your browser to use voice typing.");
+          else if (error && error !== "no-speech" && error !== "aborted" && !text) act.current.onCancel("Voice typing stopped. Please try again.");
+          else if (text) act.current.onDone(text, send.current);
+          else act.current.onCancel(send.current ? undefined : "TAIZU didn't hear anything. Tap the microphone and speak.");
+        },
+      );
+    } catch { act.current.onCancel("Voice typing couldn't start. Please try again."); }
+    setLight({ sound: () => ear.current?.sound() ?? SILENCE });
+    const started = Date.now();
+    const tick = setInterval(() => setSeconds(Math.floor((Date.now() - started) / 1000)), 250);
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") act.current.onCancel(); };
+    window.addEventListener("keydown", key);
+    return () => { gone = true; clearInterval(tick); window.removeEventListener("keydown", key); setLight({ sound: null }); ear.current?.cancel(); };
+  }, []);
+
+  useEffect(() => (card.current ? glassEdge(card.current, 26, 60, 12) : undefined), []);
+
+  const finish = (now: boolean) => { send.current = now; if (said.current) onDone(said.current, now); else ear.current?.stop(); };
+
+  return (
+    <div className="voice glass" role="dialog" aria-label="Voice typing" ref={(el) => {
+      card.current = el;
+      if (typeof ref === "function") ref(el);
+      else if (ref) (ref as { current: HTMLDivElement | null }).current = el;
+    }}>
+      <LivingLine className="voice-line" mood="listen" tone={tone} mark={120} weight={7} sound={() => ear.current?.sound() ?? SILENCE} />
+      <p className="voice-text" aria-live="polite">
+        {sure || maybe ? <>{sure} <span>{maybe}</span></> : <span>Listening. Speak in any language.</span>}
+      </p>
+      <div className="voice-row">
+        <button type="button" className="btn" onClick={() => onCancel()}>Cancel</button>
+        <span className="voice-time" role="timer"><i />{clock(seconds)}</span>
+        <button type="button" className="btn round" onClick={() => finish(false)} aria-label="Use these words" title="Put the words in the chat bar" autoFocus><IconCheck /></button>
+        <button type="button" className="ic send" onClick={() => finish(true)} aria-label="Send" title="Send" disabled={!sure && !maybe}><IconSend /></button>
+      </div>
+    </div>
+  );
+}
