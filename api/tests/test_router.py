@@ -76,3 +76,15 @@ def test_thinking_chunks_keep_model_alive_and_are_hidden():
     ev = run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, models=M))
     assert [e["text"] for e in ev if e["type"] == "delta"] == ["answer"]
     assert ev[-1] == {"type": "done", "model": "Model A"}
+
+
+def test_silent_model_is_left_for_the_next_one(monkeypatch):
+    monkeypatch.setattr(smart, "FIRST_SIGN", 0.05)
+    async def fn(p, model, msgs, safe):
+        if model == "a":
+            await asyncio.sleep(5)  # connected, but says nothing
+        yield "hi"
+    ev = run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, models=M))
+    assert ev[-1] == {"type": "done", "model": "Model B"}
+    assert smart.last_error["a"] == "too slow to start"
+    assert not smart._ready(M[0], check_keys=False)  # the next message skips it for a while

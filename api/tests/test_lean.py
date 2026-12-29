@@ -101,4 +101,8 @@ def test_error_reason_never_repeats_provider_text():
     from app.providers.openai_compat import _reason
     assert "privacy setting" in _reason(404, '{"error":{"message":"No endpoints found matching your data policy"}}')
     assert "daily" in _reason(429, "Rate limit exceeded: free-models-per-day")
+    assert "balance" in _reason(429, '{"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}')
+    assert "busy" in _reason(429, "model:free is temporarily rate-limited upstream. my secret message")
+    assert "at once" in _reason(429, "Rate limit reached for requests")
+    assert _reason(429, "my secret message") == "HTTP 429"
     assert _reason(400, "bad input: my secret message") == "HTTP 400"

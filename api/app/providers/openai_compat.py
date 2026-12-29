@@ -46,8 +46,16 @@ def _reason(status: int, body: str) -> str:
     """A short cause for /status. Only fixed words: a provider's error text could repeat part of a message."""
     if status == 404 and "data policy" in body.lower():
         return "HTTP 404: blocked by the OpenRouter privacy setting"
-    if status == 429 and "per-day" in body.lower():
-        return "HTTP 429: free daily limit used up"
+    if status == 429:
+        low = body.lower()
+        if "per-day" in low:
+            return "HTTP 429: free daily limit used up"
+        if "insufficient balance" in low:
+            return "HTTP 429: the provider wants a paid balance"
+        if "upstream" in low or "overloaded" in low:
+            return "HTTP 429: busy at the provider"
+        if "rate limit" in low:
+            return "HTTP 429: too many requests at once"
     return f"HTTP {status}"
 
 
