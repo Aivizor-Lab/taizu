@@ -13,14 +13,24 @@ TAIZU AI sends every request to a suitable AI model through its Smart Router, an
 ```
 taizu/
   web/          Website and chat app (Next.js, TypeScript, Tailwind)
-    app/        Pages and global styles (liquid-glass design system)
-    components/ TaizuApp, Logo, Zu, icons
-    lib/        Browser helpers: backend calls, encryption, files, memory, sources
+    app/        Pages and global styles (the design system is in globals.css)
+    components/ TaizuApp, Zu, the light, the voice view, panels, icons
+    lib/        Browser helpers: backend calls, encryption, files, memory, sources, light and motion
   api/          Backend (Python, FastAPI)
     app/router/     Smart Router: categories, model lists, fallback
     app/providers/  One adapter per AI provider
     tests/
 ```
+
+## Look and motion
+
+The idea: light seen through glasses, because TAIZU's mark is a pair of glasses. Things come into focus, and glass splits light into blue and orange.
+
+- `web/lib/light.ts`: one WebGL canvas behind the whole site. On the home page the glasses are glass and words turn sharp inside them; in the app their large rims glow behind the chat bar. It stops drawing when nothing moves.
+- `web/lib/lens.ts`: page, section and theme changes open inside a drop of glass whose edge bends the page. Bending needs Chrome, Edge or Android; other browsers get the drop without it, and slow devices switch to a lighter one by themselves.
+- `web/lib/glass.ts`: the bending edge of the chat bar, the voice card and the first button.
+- `web/lib/line.ts`: the mark as a moving line: thinking, painting, and the wave of your voice.
+- Colours, glass and springs are at the top of `web/app/globals.css`, for dark and light. Visitors who ask their device for less motion get still pictures.
 
 ## Run locally
 
@@ -59,8 +69,8 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 ## Smart Router and Safe mode
 
 - Models live in `api/app/models.json`. Add, remove or reorder models there; no code change is needed. After adding keys, run `python -m app.check_models` in `api/` to confirm every model id exists.
-- **Best / Fast**: the router tries the top model for the category, then the next one if it is slow or fails. If a model stops mid-answer, the next one continues the same answer.
-- **Safe mode**: only models marked `"privacy": "safe"` can ever answer, even as a fallback. A model is marked safe only when its provider's official terms say it does not keep user content or train on it (Cloudflare Workers AI, Groq). On OpenRouter, Safe mode requests also send `data_collection: deny` and `zdr: true`.
+- **Best / Fast**: Best lists the models with the strongest answers first, Fast the quickest. The router tries the top model for the category, then the next one if it is slow or fails. If a model stops mid-answer, the next one continues the same answer.
+- **Safe mode** is a mode of its own, without Best or Fast inside it: only models marked `"privacy": "safe"` can ever answer, even as a fallback. A model is marked safe only when its provider's official terms say it does not keep user content or train on it (Cloudflare Workers AI, Groq). On OpenRouter, Safe mode requests also send `data_collection: deny` and `zdr: true`.
 - The backend never logs chat text (`--no-access-log`, no body logging).
 - Local test without keys: `TAIZU_FAKE_PROVIDERS=1 uvicorn app.main:app --port 8765`.
 

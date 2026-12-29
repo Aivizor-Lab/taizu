@@ -64,7 +64,7 @@ export default function Voice({ tone, onDone, onCancel, ref }: Props) {
       if (typeof ref === "function") ref(el);
       else if (ref) (ref as { current: HTMLDivElement | null }).current = el;
     }}>
-      <LivingLine className="voice-line" mood="listen" tone={tone} mark={120} weight={7} sound={() => ear.current?.sound() ?? SILENCE} />
+      <LivingLine className="voice-line" mood="listen" tone={tone} mark={120} sound={() => ear.current?.sound() ?? SILENCE} />
       <p className="voice-text" aria-live="polite">
         {sure || maybe ? <>{sure} <span>{maybe}</span></> : <span>Listening. Speak in any language.</span>}
       </p>

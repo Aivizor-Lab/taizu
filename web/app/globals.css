@@ -17,7 +17,6 @@
   --blue: 132 184 255;
   --orange: 255 170 104;
   --tint: 255 255 255;            /* borders, hovers and fills, used with an opacity */
-  --line: rgb(var(--tint) / 0.1);
   --halo: 1;                      /* how strong the glow around chosen items is */
   --depth: 1;                     /* how strong shadows are */
   --glass: linear-gradient(165deg, rgb(255 255 255 / 0.13), rgb(255 255 255 / 0.045) 42%, rgb(255 255 255 / 0.08));
@@ -130,7 +129,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 /* Coming into focus: how anything new appears */
 @keyframes focus-in { from { opacity: 0; filter: blur(14px); transform: scale(1.05); } 60% { opacity: 1; } to { opacity: 1; filter: blur(0); transform: none; } }
 @keyframes focus-up { from { opacity: 0; filter: blur(8px); transform: translateY(10px) scale(0.97); } to { opacity: 1; filter: blur(0); transform: none; } }
-.words span { display: inline-block; animation: focus-in 0.9s var(--out) both; animation-delay: calc(var(--n) * 55ms + var(--wait, 0ms)); }
+.words span { display: inline-block; animation: focus-in 0.9s var(--out) backwards; animation-delay: calc(var(--n) * 55ms + var(--wait, 0ms)); }
 
 /* Home page */
 .landing { position: fixed; inset: 0; z-index: 3; display: grid; place-items: center; }
@@ -199,13 +198,17 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 }
 .hello { margin: auto; padding-bottom: 6vh; text-align: center; color: var(--soft); }
 .hello h1 { color: var(--ink); font: 600 clamp(31px, 4.3vw, 52px)/1.06 var(--font-display), system-ui, sans-serif; letter-spacing: -0.03em; margin: 0 0 14px; text-wrap: balance; }
-.hello .sub { max-width: 58ch; margin: 0 auto; text-wrap: balance; animation: focus-in 0.8s 0.28s var(--out) both; }
+.hello .sub { max-width: 58ch; margin: 0 auto; text-wrap: balance; animation: focus-in 0.8s calc(var(--wait, 0ms) + 280ms) var(--out) backwards; }
 .starters { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 30px; }
-.starters button { animation: focus-up 0.7s var(--soft-spring) both; animation-delay: calc(var(--n) * 70ms + 420ms); min-height: 42px; font-size: 14.5px; }
+.starters button { animation: focus-up 0.7s var(--soft-spring) backwards; animation-delay: calc(var(--n) * 70ms + var(--wait, 0ms) + 420ms); min-height: 42px; font-size: 14.5px; }
 .msg { max-width: 100%; font-size: 16px; }
+/* A saved chat comes into focus, from the newest message up */
+.thread.opening > .msg { animation: focus-up 0.6s var(--out) backwards; }
+.thread.opening > .msg:nth-last-child(2) { animation-delay: 50ms; } .thread.opening > .msg:nth-last-child(n + 3) { animation-delay: 100ms; }
 .msg.u { max-width: min(640px, 88%); align-self: flex-end; padding: 12px 18px; border-radius: 24px 24px 8px 24px; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: var(--shine), 0 10px 30px -14px rgb(0 0 0 / calc(0.6 * var(--depth))); }
 .msg.a { align-self: stretch; padding: 4px; }
-.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--quiet); box-shadow: inset 0 0 0 1px rgb(var(--tint) / 0.12); border-radius: 999px; padding: 3px 11px; margin-bottom: 8px; animation: focus-up 0.45s var(--out) both; }
+.badge.choosing .dot { animation: rec 1.1s ease-in-out infinite; }
+.badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--quiet); box-shadow: inset 0 0 0 1px rgb(var(--tint) / 0.12); border-radius: 999px; padding: 3px 11px; margin-bottom: 8px; animation: focus-up 0.45s var(--out) backwards; }
 .bar { position: absolute; left: 0; right: 0; margin: 0 auto; bottom: 26px; width: min(780px, calc(100% - 24px)); border-radius: 32px; display: flex; align-items: center; gap: 6px; padding: 10px; z-index: 2; }
 /* Floating controls over content get thicker glass, so text behind them melts into blur */
 .bar, .notice, .main .menu, .to-end, .temp-pill { background: var(--float); }
@@ -255,7 +258,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .signin-wrap { position: fixed; inset: 0; z-index: 8; display: grid; place-items: center; padding: 16px; background: var(--scrim); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
 .signin-wrap { animation: veil-in 0.3s ease-out; }
 @keyframes veil-in { from { opacity: 0; } }
-.signin { position: relative; width: min(380px, 100%); border-radius: 32px; padding: 28px 24px 18px; display: grid; justify-items: center; gap: 10px; text-align: center; background: var(--panel); box-shadow: var(--shine), 0 40px 90px -20px rgb(0 0 0 / calc(0.8 * var(--depth))); animation: focus-up 0.6s var(--soft-spring) both; }
+.signin { position: relative; width: min(380px, 100%); border-radius: 32px; padding: 28px 24px 18px; display: grid; justify-items: center; gap: 10px; text-align: center; background: var(--panel); box-shadow: var(--shine), 0 40px 90px -20px rgb(0 0 0 / calc(0.8 * var(--depth))); animation: focus-up 0.6s var(--soft-spring) backwards; }
 .signin-logo { width: 84px; height: auto; margin-bottom: 4px; }
 .signin h2 { margin: 0; font: 600 26px/1.15 var(--font-display), system-ui, sans-serif; letter-spacing: -0.02em; }
 .signin p { margin: 0 0 8px; color: var(--quiet); font-size: 15px; }
@@ -267,8 +270,6 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .text-btn:focus-visible { outline: 2px solid var(--ink); }
 
 /* Sidebar extras */
-.item.dim { color: var(--faint); cursor: default; }
-.item.dim:hover { background: none; }
 .item em { margin-left: auto; font-style: normal; font-size: 11px; color: var(--faint); border: 1px solid rgb(var(--tint) / 0.1); border-radius: 999px; padding: 0 8px; }
 .item.chat { padding: 0; gap: 0; }
 .chat-open { all: unset; flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer; border-radius: 14px; }
@@ -288,7 +289,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .try-btn:disabled { cursor: default; }
 
 /* Notices */
-.notice { position: absolute; left: 0; right: 0; margin: 0 auto; top: 14px; animation: focus-up 0.55s var(--soft-spring) both; width: min(560px, calc(100% - 24px)); border-radius: 22px; padding: 10px 10px 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; z-index: 3; }
+.notice { position: absolute; left: 0; right: 0; margin: 0 auto; top: 14px; animation: focus-up 0.55s var(--soft-spring) backwards; width: min(560px, calc(100% - 24px)); border-radius: 22px; padding: 10px 10px 10px 16px; display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; z-index: 3; }
 
 
 /* Folders, move menu and sharing */
@@ -301,7 +302,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .folder-new { display: flex; gap: 6px; padding: 2px 4px 6px; }
 .folder-new input { all: unset; flex: 1; min-width: 0; font-size: 15px; padding: 0 12px; min-height: 38px; border-radius: 12px; background: rgb(var(--tint) / 0.05); border: 1px solid rgb(var(--tint) / 0.1); color: var(--ink); }
 .folder-new .btn { min-height: 38px; padding: 0 14px; }
-.chat-wrap { display: grid; gap: 4px; }
+.chat-wrap { display: grid; gap: 4px; animation: focus-up 0.5s var(--out) backwards; }
 .item .chat-open em { margin-left: auto; }
 .move-menu { display: grid; gap: 2px; margin: 0 6px 6px 28px; padding: 6px; border-radius: 14px; background: rgb(var(--tint) / 0.05); border: 1px solid rgb(var(--tint) / 0.08); }
 .move-menu button { all: unset; padding: 8px 10px; border-radius: 10px; font-size: 14px; color: var(--soft); cursor: pointer; }
@@ -353,7 +354,7 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 /* Safe mode */
 .safe-toggle.on { color: var(--ink); background: var(--pick); box-shadow: var(--pick-shadow); }
 /* On, the shield says its name: Safe is a mode of its own, so Best and Fast are not shown beside it. */
-.bar .ic.safe-toggle.on { display: inline-flex; align-items: center; width: auto; padding: 0 14px 0 12px; gap: 8px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+.bar .ic.safe-toggle.on { display: inline-flex; align-items: center; justify-content: center; width: auto; padding: 0 14px 0 12px; gap: 8px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
 @media (max-width: 760px) { .bar .ic.safe-toggle.on { padding: 0 11px 0 9px; gap: 5px; } }
 @media (max-width: 420px) { .bar .ic.safe-toggle.on { width: 36px; padding: 0; } .bar .ic.safe-toggle.on span { display: none; } }
 .model-btn.safe svg.i { width: 18px; height: 18px; flex: none; }
@@ -392,11 +393,11 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .md tr:last-child td { border-bottom: 0; }
 .md th:first-child, .md td:first-child { min-width: 0; }
 .md td a { overflow-wrap: anywhere; }
-.msg.a .cursor { margin-left: 0; }
 
 
 /* Chat essentials: actions, stop, voice, temporary chat, settings */
-.actions { display: flex; gap: 2px; margin-top: 6px; opacity: 0.75; transition: opacity 0.2s; }
+.actions { display: flex; gap: 2px; margin-top: 6px; opacity: 0.75; transition: opacity 0.2s; animation: actions-in 0.5s 0.15s var(--out) backwards; }
+@keyframes actions-in { from { opacity: 0; filter: blur(6px); } }
 .msg.a:hover .actions, .actions:focus-within { opacity: 1; }
 .actions button { all: unset; display: grid; place-items: center; min-width: 34px; height: 34px; padding: 0 6px; border-radius: 10px; color: var(--quiet); cursor: pointer; }
 .actions button:hover, .actions button.on { color: var(--ink); background: rgb(var(--tint) / 0.07); }
@@ -486,10 +487,10 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .gen.landscape, .painting.landscape { --w: 540px; }
 .gen { margin: 4px 0 0; box-shadow: 0 24px 60px -24px rgb(0 0 0 / calc(0.8 * var(--depth))); }
 .gen::after { content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; padding: 1px; background: var(--rim); -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
-.gen img { display: block; width: 100%; height: auto; animation: develop 1.5s var(--out) both; }
+.gen img { display: block; width: 100%; height: auto; animation: develop 1.5s var(--out) backwards; }
 @keyframes develop { from { filter: blur(46px) saturate(2.2) brightness(1.25); transform: scale(1.14); } 55% { filter: blur(9px) saturate(1.35); } to { filter: none; transform: none; } }
 /* While a picture is made: colours drift behind frosted glass */
-.painting { aspect-ratio: 1; display: grid; place-items: center; align-content: center; gap: 6px; background: #1b1430; isolation: isolate; animation: focus-in 0.6s var(--out) both; }
+.painting { aspect-ratio: 1; display: grid; place-items: center; align-content: center; gap: 6px; background: #1b1430; isolation: isolate; animation: focus-in 0.6s var(--out) backwards; }
 .painting.portrait { aspect-ratio: 3 / 4; } .painting.landscape { aspect-ratio: 4 / 3; }
 .painting > i { position: absolute; width: 78%; aspect-ratio: 1; border-radius: 50%; z-index: -1; will-change: transform; }
 .painting > i:nth-child(1) { left: -22%; top: -18%; background: radial-gradient(closest-side, #ff7a3a, transparent); animation: drift-1 7s ease-in-out infinite alternate; }
@@ -569,7 +570,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .line canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
 .line[data-live] canvas { opacity: 1; }
 .line[data-live] .line-still { visibility: hidden; }
-.working { display: flex; align-items: center; gap: 4px; margin-left: -8px; animation: focus-in 0.5s var(--out) both; }
+.working { display: flex; align-items: center; gap: 4px; margin-left: -8px; animation: focus-in 0.5s var(--out) backwards; }
 .working-line { width: 72px; height: 48px; }
 .shimmer {
   font-size: 15px; font-weight: 500; color: transparent; -webkit-background-clip: text; background-clip: text;
@@ -583,7 +584,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .bar.resting { opacity: 0; filter: blur(8px); transform: scale(0.96); }
 .voice {
   position: absolute; left: 0; right: 0; margin: 0 auto; bottom: 26px; width: min(780px, calc(100% - 24px)); z-index: 3; border-radius: 36px; padding: 18px 16px 14px; display: grid; gap: 8px;
-  background: var(--float); transform-origin: 50% 100%; animation: voice-in 0.7s var(--soft-spring) both;
+  background: var(--float); transform-origin: 50% 100%; animation: voice-in 0.7s var(--soft-spring) backwards;
 }
 @keyframes voice-in { from { opacity: 0; clip-path: inset(calc(100% - 64px) 0 0 round 32px); transform: translateY(6px); } 30% { opacity: 1; } to { clip-path: inset(-70px -70px -70px -70px round 100px); transform: none; } }
 .voice-line { height: 128px; }
@@ -634,7 +635,7 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .crash h1 { margin: 0; font: 600 32px/1.1 var(--font-display), system-ui, sans-serif; letter-spacing: -0.02em; }
 .crash p { margin: 0; color: var(--quiet); }
 /* Mode menu above the model button */
-.mode-menu { display: grid; gap: 4px; padding: 6px; border-radius: 22px; background: rgb(var(--tint) / 0.05); box-shadow: inset 0 0 0 1px rgb(var(--tint) / 0.08); transform-origin: 50% 100%; animation: focus-up 0.45s var(--soft-spring) both; }
+.mode-menu { display: grid; gap: 4px; padding: 6px; border-radius: 22px; background: rgb(var(--tint) / 0.05); box-shadow: inset 0 0 0 1px rgb(var(--tint) / 0.08); transform-origin: 50% 100%; animation: focus-up 0.45s var(--soft-spring) backwards; }
 .mode-menu button { all: unset; position: relative; z-index: 1; cursor: pointer; padding: 9px 12px; border-radius: 16px; }
 .mode-menu button:hover { background: rgb(var(--tint) / 0.06); }
 .mode-menu button:focus-visible, .md pre:focus-visible, .md-table:focus-visible, .canvas-scroll:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
@@ -686,6 +687,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
     background: var(--float); -webkit-backdrop-filter: blur(30px) saturate(180%); backdrop-filter: blur(30px) saturate(180%);
   }
   .app .sidebar.open { transform: none; }
+  /* The chat steps back while the sidebar is in front */
+  .main { transition: transform 0.65s var(--soft-spring); }
+  .sidebar.open ~ .main { transform: translateX(26px) scale(0.965); }
   .scrim { position: fixed; inset: 0; z-index: 4; background: var(--scrim); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); opacity: 0; pointer-events: none; transition: opacity 0.3s; }
   .scrim.on { opacity: 1; pointer-events: auto; }
   .zu-wrap { transition: opacity 0.25s; }

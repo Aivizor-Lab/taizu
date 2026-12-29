@@ -1,64 +1,40 @@
 "use client";
 
-import { useEffect, useRef, type Ref } from "react";
-import { LineEngine, type LineMood, type LineTone, type Sound } from "@/lib/line";
+import { useEffect, useRef } from "react";
+import { runLine, type LineMood, type LineTone, type Sound } from "@/lib/line";
+import { still } from "@/lib/lens";
 import { Logo } from "./Logo";
 
+const SILENCE: Sound = { level: 0, bands: [] };
+
 type Props = {
-  mood?: LineMood;
-  tone?: LineTone;
+  mood: LineMood;
+  tone: LineTone;
+  /** Width of the glasses in pixels. The box around them leaves room to swing and to open. */
+  mark: number;
+  weight?: number;
   /** Read on every frame while listening. */
   sound?: () => Sound;
-  /** The pointer can pluck the line. */
-  interactive?: boolean;
-  /** Width of the glasses in pixels, when the box is wider than the mark (voice). */
-  mark?: number;
-  weight?: number;
   className?: string;
-  label?: string;
-  ref?: Ref<HTMLDivElement>;
 };
 
-// TAIZU's mark, alive. Until the canvas is running (or when the visitor prefers no motion) the plain mark is shown.
-export default function LivingLine({ mood = "rest", tone = "chat", sound, interactive = false, mark, weight = 7, className = "", label, ref }: Props) {
-  const host = useRef<HTMLDivElement | null>(null);
+// TAIZU's mark, alive. Visitors who prefer no motion see the plain mark.
+export default function LivingLine({ mood, tone, mark, weight = 7, sound, className = "" }: Props) {
+  const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const engine = useRef<LineEngine | null>(null);
   const hear = useRef(sound);
-
   useEffect(() => { hear.current = sound; }, [sound]);
 
   useEffect(() => {
-    const box = host.current, c = canvas.current;
-    if (!box || !c || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const e = new LineEngine(c, {
-      markWidth: mark ?? box.clientWidth,
-      weight,
-      interactive,
-      sound: () => hear.current?.() ?? { level: 0, bands: [] },
-    });
-    engine.current = e;
-    box.dataset.live = "1";
-    return () => { e.stop(); engine.current = null; delete box.dataset.live; };
-  }, [mark, weight, interactive]);
-
-  useEffect(() => { engine.current?.set(mood, tone); }, [mood, tone, mark, weight, interactive]);
+    if (!canvas.current || !box.current || still()) return;
+    box.current.dataset.live = "1";
+    return runLine(canvas.current, { mark, weight, mood, tone, sound: () => hear.current?.() ?? SILENCE });
+  }, [mark, weight, mood, tone]);
 
   return (
-    <div
-      ref={(el) => {
-        host.current = el;
-        if (typeof ref === "function") ref(el);
-        else if (ref) (ref as { current: HTMLDivElement | null }).current = el;
-      }}
-      className={`line ${className}`}
-      data-tone={tone}
-      role={label ? "img" : undefined}
-      aria-label={label}
-      aria-hidden={label ? undefined : true}
-    >
-      <Logo className="line-still" weight={weight} glow={false} style={mark ? { width: mark } : undefined} aria-hidden="true" />
-      <canvas ref={canvas} aria-hidden="true" />
+    <div ref={box} className={`line ${className}`} aria-hidden="true">
+      <Logo className="line-still" weight={weight} glow={false} style={{ width: mark }} />
+      <canvas ref={canvas} />
     </div>
   );
 }

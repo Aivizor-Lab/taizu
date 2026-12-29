@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
 import Link from "./LensLink";
 import { Logo } from "./Logo";
 import Glide from "./Glide";
 import Words from "./Words";
+import Hello from "./Hello";
 import LivingLine from "./LivingLine";
 import Voice from "./Voice";
 import Markdown from "./Markdown";
@@ -54,13 +55,6 @@ function fromStored(id: string, role: string, content: string, model?: string | 
   const { text, files } = parseStored(content);
   return { id, from: "user", text, files };
 }
-
-// Ideas for an empty chat. Tapping one puts it in the chat bar, ready to finish or send.
-const STARTERS: Record<"chat" | "code" | "image", [string, string][]> = {
-  chat: [["Explain it simply", "Explain in simple words: "], ["Write an email", "Write a short, polite email to "], ["Make a plan", "Make a simple plan for "]],
-  code: [["Snake game", "Build a snake game I can play in the browser"], ["Portfolio page", "Build a one-page portfolio website for "], ["To-do app", "Build a to-do list app with a clean design"]],
-  image: [["Cosy library", "A fox reading in a cosy library, warm lamp light, oil painting"], ["Rainy city", "A neon city street in the rain at night, cinematic photo"], ["Paper village", "A mountain village made of folded paper, soft morning light"]],
-};
 
 const ZU_W = 150;
 const ZU_H = (ZU_W * 470) / 400;
@@ -140,6 +134,7 @@ export default function TaizuApp() {
   // Where each answer on screen is saved, so Canvas edits can be saved too.
   const savedAs = useRef(new Map<string, { chat: string; row: string; sources?: Source[] }>());
   const [notice, setNotice] = useState("");
+  const [opening, setOpening] = useState(false); // a saved chat is coming into focus
   const [pawsOn, setPawsOn] = useState(false);
   const [clipH, setClipH] = useState<number | null>(null);
   const [pawPos, setPawPos] = useState({ x: -200, y: -200 });
@@ -423,6 +418,7 @@ export default function TaizuApp() {
     const t = thread.current;
     if (t) t.scrollTo({ top: t.scrollHeight, behavior: smooth ? "smooth" : "instant" });
   }, []);
+  const keepEnd = useCallback(() => { if (stick.current) toEnd(); }, [toEnd]);
   useEffect(() => {
     const t = thread.current;
     if (!t) return;
@@ -788,7 +784,7 @@ export default function TaizuApp() {
     const userMsg: Msg = { id: newLocalId(), from: "user", text, files: given.length ? given : undefined };
     const id = newLocalId();
     const shape = section === "image" && !from.length ? imgSize : shapeFor(text, section === "image" ? imgSize : "square");
-    setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, prompt: text, shape, source: from.length ? from : undefined }]);
+    setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, model: PREVIEW_MODELS.image.best, prompt: text, shape, source: from.length ? from : undefined }]);
     let chatId = activeChat;
     const saving = !temp;
     if (saving) {
@@ -893,7 +889,7 @@ export default function TaizuApp() {
     setListening(false);
     setRole(homeRole);
     if (problem) setNotice(problem);
-    requestAnimationFrame(() => { moveZu(spot.current, true); placePaws(); });
+    requestAnimationFrame(() => { moveZu(spot.current, true); placePaws(); bar.current?.querySelector<HTMLElement>(".mic")?.focus({ preventScroll: true }); });
   };
   const voiceDone = (heard: string, now: boolean) => {
     closeVoice();
@@ -936,6 +932,8 @@ export default function TaizuApp() {
       const rows = await loadMessages(id);
       const loaded = rows.map((r) => fromStored(r.id, r.role, r.content, r.model));
       for (const m of loaded) savedAs.current.set(m.id, { chat: id, row: m.id, sources: m.sources });
+      setOpening(true);
+      setTimeout(() => setOpening(false), 900);
       setMessages(loaded);
       // The chat bar follows the chat that was opened: a text chat shouldn't start painting.
       const last = [...loaded].reverse().find((m) => m.from === "taizu");
@@ -1495,19 +1493,16 @@ export default function TaizuApp() {
             </button>
           )}
           {temp && messages.length > 0 && <div className="temp-pill glass" role="status"><IconGhost />Temporary chat · not saved</div>}
-          <div className="thread" ref={thread}>
+          <div className={`thread ${opening ? "opening" : ""}`} ref={thread}>
             {messages.length === 0 ? (
-              <div className="hello" key={temp ? "temp" : section}>
-                <h1><Words text={temp ? "Temporary chat" : section === "image" ? "What should I paint?" : section === "code" ? "What do you want to build?" : user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"} wait={logoDocked ? 60 : 700} /></h1>
-                <div className="sub">{temp ? "This chat won't be saved or shown in your history. It's gone when you leave." : section === "image" ? "Describe a picture: what's in it, the style, the light. Pictures aren't stored on our servers; download the ones you like." : section === "code" ? "Describe an app, game or page. TAIZU writes it and you can run it right here." : "Ask anything, in any language."}</div>
-                {!temp && (
-                  <div className="starters">
-                    {STARTERS[section].map(([label, text], i) => (
-                      <button key={label} className="btn" style={{ "--n": i } as CSSProperties} onClick={() => { onType(text); document.getElementById("msg")?.focus(); }}>{label}</button>
-                    ))}
-                  </div>
-                )}
-              </div>
+              <Hello
+                key={`${started}-${temp}-${section}`}
+                section={section}
+                name={user ? name.split(" ")[0] : undefined}
+                temp={temp}
+                wait={logoDocked ? 40 : 620}
+                onPick={(text) => { onType(text); document.getElementById("msg")?.focus(); }}
+              />
             ) : (
               messages.map((m) =>
                 m.from === "user" ? (
@@ -1517,11 +1512,17 @@ export default function TaizuApp() {
                   </div>
                 ) : (
                   <div key={m.id} className="msg a">
-                    {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
+                    {(m.model || m.streaming) && (
+                      <div className={`badge ${m.model ? "" : "choosing"}`} key={m.model ?? "choosing"}>
+                        {m.safe ? <IconShield /> : <span className="dot" />}
+                        {m.model ?? (m.safe ? "Choosing a safe model" : fast ? "Choosing a fast model" : "Choosing the best model")}
+                        {m.safe && m.model && <em>Safe</em>}
+                      </div>
+                    )}
                     {m.prompt !== undefined && m.streaming && (
                       <div className={`painting ${m.shape ?? "square"}`} role="status" aria-label="Making your image">
                         <i /><i /><i />
-                        <LivingLine className="painting-line" mood="paint" tone="image" mark={132} weight={7} />
+                        <LivingLine className="painting-line" mood="paint" tone="image" mark={132} />
                         <span className="shimmer">Painting</span>
                       </div>
                     )}
@@ -1538,7 +1539,7 @@ export default function TaizuApp() {
                         <span className="shimmer" key={String(m.searching)}>{m.searching ? "Searching the web" : "Thinking"}</span>
                       </div>
                     )}
-                    {m.failed ? <div className="failed">{m.text}</div> : m.text ? <SmoothAnswer text={linkCitations(m.text, m.sources)} live={!!m.streaming} /> : null}
+                    {m.failed ? <div className="failed">{m.text}</div> : m.text ? <SmoothAnswer text={linkCitations(m.text, m.sources)} live={!!m.streaming} onGrow={keepEnd} /> : null}
                     {m.memoryNote && !m.streaming && (
                       <button className="mem-note" onClick={() => setSettingsOpen(true)} title="See or delete in Settings">
                         <span aria-hidden="true">✓</span> Memory updated · {m.memoryNote}
@@ -1712,7 +1713,7 @@ function FileChips({ files, onRemove }: { files: Attachment[]; onRemove?: (id: s
 }
 
 // Shows an answer that is still arriving at an even pace, instead of in uneven bursts.
-function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
+function SmoothAnswer({ text, live, onGrow }: { text: string; live: boolean; onGrow: () => void }) {
   const [shown, setShown] = useState(() => (live ? 0 : text.length));
   const target = useRef(text.length);
   useEffect(() => { target.current = text.length; }, [text]);
@@ -1736,6 +1737,8 @@ function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [behind]);
+  // Before the new words are painted, so the chat never shows them out of view first.
+  useLayoutEffect(() => { onGrow(); }, [shown, text, onGrow]);
   const typing = live || behind;
   return (
     <div className={typing ? "typing" : "typed"}>

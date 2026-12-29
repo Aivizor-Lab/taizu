@@ -133,6 +133,8 @@ export class Light {
   private slow = 0;
   private fly = 0; // 1 while the glasses fly towards the visitor
   private born = 0;
+  private touched = 0; // when someone last moved: the home page rests after a minute alone
+  private calmly = matchMedia("(prefers-reduced-motion: reduce)");
   private drop: (() => void)[] = [];
 
   static start(canvas: HTMLCanvasElement): Light | null {
@@ -169,10 +171,13 @@ export class Light {
     const theme = new MutationObserver(() => this.wake());
     theme.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     const vis = () => (document.hidden ? this.sleep() : this.wake());
+    const here = () => { this.touched = performance.now(); if (this.scene.hero) this.wake(); };
+    here();
+    for (const e of ["pointermove", "pointerdown", "keydown", "focus"]) window.addEventListener(e, here, { passive: true });
     const lost = (e: Event) => { e.preventDefault(); this.stop(); delete document.documentElement.dataset.light; };
     document.addEventListener("visibilitychange", vis);
     canvas.addEventListener("webglcontextlost", lost);
-    this.drop.push(() => size.disconnect(), () => theme.disconnect(), () => document.removeEventListener("visibilitychange", vis), () => canvas.removeEventListener("webglcontextlost", lost));
+    this.drop.push(() => size.disconnect(), () => theme.disconnect(), () => document.removeEventListener("visibilitychange", vis), () => ["pointermove", "pointerdown", "keydown", "focus"].forEach((e) => window.removeEventListener(e, here)), () => canvas.removeEventListener("webglcontextlost", lost));
     // The words are drawn again once TAIZU's own typeface has loaded.
     document.fonts?.ready.then(() => { this.wordTexture(); this.wake(); }).catch(() => {});
   }
@@ -260,6 +265,8 @@ export class Light {
   }
 
   private frame = (t: number) => {
+    // 60 pictures a second are enough for soft light, also on faster screens. Flying through the glasses uses them all.
+    if (this.last && t - this.last < 9.5 && !this.fly) { this.raf = requestAnimationFrame(this.frame); return; }
     const raw = this.last ? (t - this.last) / 1000 : 1 / 60, dt = Math.min(0.05, raw);
     this.last = t;
     const moving = this.step(dt);
@@ -276,7 +283,8 @@ export class Light {
   // Moves every value towards the scene. Returns whether anything is still moving.
   private step(dt: number): boolean {
     const n = this.now, s = this.scene, w = this.canvas.clientWidth, h = this.canvas.clientHeight;
-    const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const still = this.calmly.matches;
+    const alone = performance.now() - this.touched > 60_000;
     const day = document.documentElement.dataset.theme === "light" ? 1 : 0;
     const big = Math.max(w * 1.1, Math.min(h * 0.9, w * 1.72)) / 160;
     const goal = s.hero
@@ -291,9 +299,9 @@ export class Light {
       this.fly = 0;
       this.time += dt;
       this.head = (this.head + dt * 0.3) % 1;
-      return !still && (Boolean(s.hero) || s.busy || n.draw < 1);
+      return !still && ((Boolean(s.hero) && !alone) || s.busy || n.draw < 1);
     }
-    let moving = Boolean(s.hero) || s.busy || Boolean(s.sound);
+    let moving = (Boolean(s.hero) && !alone) || s.busy || Boolean(s.sound);
     const loud = s.sound?.().level ?? 0;
     n.voice = ease(n.voice, loud, dt, loud > n.voice ? 20 : 6);
     if (n.voice > 0) moving = true;

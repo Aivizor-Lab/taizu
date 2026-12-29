@@ -7,7 +7,7 @@ export const PREVIEW_MODELS: Record<Category, { best: string; fast: string }> = 
   chat: { best: "Gemini 4 Hydrogen", fast: "gpt-oss-120b" },
   code: { best: "Gemini 4 Hydrogen", fast: "GLM-4.5-Flash" },
   research: { best: "Gemini 4 Hydrogen + search", fast: "Gemini Flash-Lite + search" },
-  image: { best: "FLUX 2 Klein", fast: "FLUX 2 Klein" },
+  image: { best: "FLUX.2 Klein", fast: "FLUX.2 Klein" },
   music: { best: "Gemini 4 Hydrogen", fast: "gpt-oss-120b" },
 };
 
