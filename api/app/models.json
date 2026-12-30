@@ -1,5 +1,5 @@
 {
-  "_note": "TAIZU model registry. Edit this file to add, remove or reorder models: no code change needed. Order matters: earlier models are tried first, so in Best the model with the best answers comes first (compare Artificial Analysis scores when changing it). 'privacy': 'safe' only for providers whose official terms say they do not train on or keep user data. Run `python -m app.check_models` after adding keys to confirm every id exists. 'blocked_regions': EEA_UK_CH means the model is skipped for users there (Gemini's free tier may not serve them). 'first_token_seconds' (optional) is how long to wait for a model to start answering about a picture, 'start_seconds' the same for text. 'effort' (optional) is how much a Gemini model thinks. 'steady' marks models that are rarely busy. 'no_retention' asks OpenRouter only for hosts that keep nothing.",
+  "_note": "TAIZU model registry. Edit this file to add, remove or reorder models: no code change needed. Order matters: earlier models are tried first, so in Best the model with the best answers comes first (compare Artificial Analysis scores when changing it). Fast takes the first of the models that are about as quick as the quickest: speeds are measured while TAIZU runs, and 'usual_seconds' is the starting guess for a short answer. 'quick' is what Fast adds to a request, mostly to skip thinking. 'privacy': 'safe' only for providers whose official terms say they do not train on or keep user data. Run `python -m app.check_models` after adding keys to confirm every id exists. 'blocked_regions': EEA_UK_CH means the model is skipped for users there (Gemini's free tier may not serve them). 'first_token_seconds' (optional) is how long to wait for a model to start answering about a picture, 'start_seconds' the same for text. 'effort' (optional) is how much a model thinks in Best. 'steady' marks models that are rarely busy. 'most_tokens' is the most one request may use, question and answer together, on a free plan with a limit per minute. 'no_retention' asks OpenRouter only for hosts that keep nothing.",
   "models": [
     {
       "id": "gemini-hydrogen",
@@ -7,13 +7,7 @@
       "provider": "gemini",
       "model": "gemini-4-hydrogen",
       "privacy": "standard",
-      "best": [
-        "chat",
-        "research",
-        "code",
-        "document",
-        "vision"
-      ],
+      "best": ["chat", "research", "code", "document", "vision"],
       "fast": [],
       "blocked_regions": "EEA_UK_CH",
       "effort": "medium",
@@ -27,27 +21,8 @@
       "model": "z-ai/glm-5.3:free",
       "privacy": "standard",
       "no_retention": true,
-      "best": [
-        "code",
-        "chat",
-        "research",
-        "document"
-      ],
+      "best": ["code", "chat", "research", "document"],
       "fast": []
-    },
-    {
-      "id": "nemotron-lightning",
-      "label": "Nemotron 3.5 Lightning",
-      "provider": "openrouter",
-      "model": "nvidia/nemotron-3.5-lightning:free",
-      "privacy": "standard",
-      "best": [],
-      "fast": [
-        "chat",
-        "research",
-        "document",
-        "code"
-      ]
     },
     {
       "id": "gemini-flash",
@@ -55,19 +30,58 @@
       "provider": "gemini",
       "model": "gemini-3.8-flash",
       "privacy": "standard",
-      "best": [
-        "chat",
-        "research",
-        "code",
-        "document",
-        "vision"
-      ],
-      "fast": [
-        "research"
-      ],
+      "best": ["chat", "research", "code", "document", "vision"],
+      "fast": ["research"],
       "blocked_regions": "EEA_UK_CH",
       "first_token_seconds": 45,
-      "start_seconds": 9
+      "start_seconds": 9,
+      "quick": {
+        "reasoning_effort": "minimal"
+      },
+      "usual_seconds": 5.0
+    },
+    {
+      "id": "qwen38-groq",
+      "label": "Qwen 3.8",
+      "provider": "groq",
+      "model": "qwen/qwen3.8-27b",
+      "privacy": "standard",
+      "steady": true,
+      "best": ["chat", "research", "code", "document", "vision"],
+      "fast": ["chat", "research", "code", "document", "vision"],
+      "effort": "low",
+      "quick": {
+        "reasoning_effort": "none"
+      },
+      "usual_seconds": 1.0,
+      "most_tokens": 7800
+    },
+    {
+      "id": "gemini-flash-lite",
+      "label": "Gemini Flash-Lite",
+      "provider": "gemini",
+      "model": "gemini-flash-lite-latest",
+      "privacy": "standard",
+      "best": ["chat", "research", "code", "document", "vision"],
+      "fast": ["chat", "research", "document", "vision"],
+      "blocked_regions": "EEA_UK_CH",
+      "first_token_seconds": 30,
+      "start_seconds": 7,
+      "quick": {
+        "reasoning_effort": "minimal"
+      },
+      "usual_seconds": 1.8
+    },
+    {
+      "id": "gemma4-cf",
+      "label": "Gemma 4",
+      "provider": "cloudflare",
+      "model": "@cf/google/gemma-4-26b-a4b-it",
+      "privacy": "standard",
+      "steady": true,
+      "best": [],
+      "fast": ["chat", "research", "document"],
+      "usual_seconds": 2.0
     },
     {
       "id": "glm-flash-zai",
@@ -75,12 +89,14 @@
       "provider": "zai",
       "model": "glm-4.7-flash",
       "privacy": "standard",
-      "best": [
-        "code"
-      ],
-      "fast": [
-        "code"
-      ]
+      "best": ["code"],
+      "fast": ["code"],
+      "quick": {
+        "thinking": {
+          "type": "disabled"
+        }
+      },
+      "usual_seconds": 3.5
     },
     {
       "id": "glm-45-flash",
@@ -89,31 +105,28 @@
       "model": "glm-4.5-flash",
       "privacy": "standard",
       "best": [],
-      "fast": [
-        "code",
-        "chat"
-      ]
+      "fast": ["code", "chat"],
+      "quick": {
+        "thinking": {
+          "type": "disabled"
+        }
+      },
+      "usual_seconds": 3.5
     },
     {
-      "id": "gemini-flash-lite",
-      "label": "Gemini Flash-Lite",
-      "provider": "gemini",
-      "model": "gemini-flash-lite-latest",
+      "id": "nemotron-lightning",
+      "label": "Nemotron 3.5 Lightning",
+      "provider": "openrouter",
+      "model": "nvidia/nemotron-3.5-lightning:free",
       "privacy": "standard",
-      "best": [
-        "chat",
-        "research",
-        "code",
-        "document",
-        "vision"
-      ],
-      "fast": [
-        "chat",
-        "vision"
-      ],
-      "blocked_regions": "EEA_UK_CH",
-      "first_token_seconds": 30,
-      "start_seconds": 7
+      "best": [],
+      "fast": ["chat", "research", "document", "code"],
+      "quick": {
+        "reasoning": {
+          "enabled": false
+        }
+      },
+      "usual_seconds": 4.0
     },
     {
       "id": "nemotron-ultra",
@@ -130,12 +143,9 @@
       "provider": "openrouter",
       "model": "nvidia/nemotron-3.5-super-vl:free",
       "privacy": "standard",
-      "best": [
-        "vision"
-      ],
-      "fast": [
-        "vision"
-      ]
+      "best": ["vision"],
+      "fast": ["vision"],
+      "usual_seconds": 5.0
     },
     {
       "id": "gemma4",
@@ -143,12 +153,9 @@
       "provider": "openrouter",
       "model": "google/gemma-4-31b-it:free",
       "privacy": "standard",
-      "best": [
-        "vision"
-      ],
-      "fast": [
-        "chat"
-      ]
+      "best": ["vision"],
+      "fast": ["chat"],
+      "usual_seconds": 5.0
     },
     {
       "id": "llama4-scout-cf",
@@ -157,12 +164,9 @@
       "model": "@cf/meta/llama-4-scout-17b-16e-instruct",
       "privacy": "safe",
       "steady": true,
-      "best": [
-        "vision"
-      ],
-      "fast": [
-        "vision"
-      ]
+      "best": ["vision"],
+      "fast": ["vision"],
+      "usual_seconds": 3.0
     },
     {
       "id": "gptoss-cf",
@@ -171,18 +175,12 @@
       "model": "@cf/openai/gpt-oss-120b",
       "privacy": "safe",
       "steady": true,
-      "best": [
-        "chat",
-        "research",
-        "code",
-        "document"
-      ],
-      "fast": [
-        "chat",
-        "research",
-        "code",
-        "document"
-      ]
+      "best": ["chat", "research", "code", "document"],
+      "fast": ["chat", "research", "code", "document"],
+      "quick": {
+        "reasoning_effort": "low"
+      },
+      "usual_seconds": 2.8
     },
     {
       "id": "gptoss-groq",
@@ -191,18 +189,13 @@
       "model": "openai/gpt-oss-120b",
       "privacy": "safe",
       "steady": true,
-      "best": [
-        "chat",
-        "research",
-        "code",
-        "document"
-      ],
-      "fast": [
-        "chat",
-        "research",
-        "code",
-        "document"
-      ]
+      "best": ["chat", "research", "code", "document"],
+      "fast": ["chat", "research", "code", "document"],
+      "quick": {
+        "reasoning_effort": "low"
+      },
+      "usual_seconds": 1.2,
+      "most_tokens": 7800
     }
   ]
 }

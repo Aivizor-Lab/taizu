@@ -113,9 +113,9 @@ def test_memory_guide_lists_items_and_rules():
 
 
 def test_search_words_leave_out_attached_files():
-    from app.main import search_words
-    assert search_words('latest price?\n\n[File: secret.pdf]\n"""\nprivate text\n"""') == "latest price?"
-    assert search_words("news today") == "news today"
+    from app.main import Msg, typed
+    assert typed(Msg(role="user", content='latest price?\n\n[File: secret.pdf]\n"""\nprivate text\n"""')) == "latest price?"
+    assert typed(Msg(role="user", content=[{"type": "text", "text": "news today"}])) == "news today"
 
 
 def test_picture_plan_only_edits_when_clearly_allowed():

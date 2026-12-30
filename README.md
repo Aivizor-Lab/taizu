@@ -30,6 +30,7 @@ The idea: light seen through glasses, because TAIZU's mark is a pair of glasses.
 - `web/lib/lens.ts`: page, section and theme changes open inside a drop of glass whose edge bends the page. Bending needs Chrome, Edge or Android; other browsers get the drop without it, and slow devices switch to a lighter one by themselves.
 - `web/lib/glass.ts`: the bending edge of the chat bar, the voice card and the first button.
 - `web/lib/line.ts`: the mark as a moving line: thinking, painting, and the wave of your voice.
+- Zu and the screen show which mode you are in: a temporary chat has small ghosts (`web/components/Ghosts.tsx`) and Zu under a sheet, and in Safe mode he wears a blindfold (`data-sheet` and `data-blind` in `web/components/zu-svg.ts`).
 - Colours, glass and springs are at the top of `web/app/globals.css`, for dark and light. Visitors who ask their device for less motion get still pictures.
 
 ## Run locally
@@ -69,10 +70,18 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 ## Smart Router and Safe mode
 
 - Models live in `api/app/models.json`. Add, remove or reorder models there; no code change is needed. After adding keys, run `python -m app.check_models` in `api/` to confirm every model id exists.
-- **Best / Fast**: Best lists the models with the strongest answers first, Fast the quickest. The router tries the top model for the category, then the next one if it is slow or fails. If a model stops mid-answer, the next one continues the same answer.
+- **Best** asks the model with the strongest answers first and gives it time to think. If it stays silent, a sure one starts beside it, and takes over if the first gives up.
+- **Fast** asks models without long thinking (`quick` in `models.json`). If the first hasn't spoken after 1.4 seconds, the next one starts beside it, and whoever speaks first answers. The router measures how long each model takes and prefers the better ones among the quickest; `/status` shows the seconds.
+- If a model stops mid-answer, or reaches its length limit, the same answer goes on.
 - **Safe mode** is a mode of its own, without Best or Fast inside it: only models marked `"privacy": "safe"` can ever answer, even as a fallback. A model is marked safe only when its provider's official terms say it does not keep user content or train on it (Cloudflare Workers AI, Groq). On OpenRouter, Safe mode requests also send `data_collection: deny` and `zdr: true`.
 - The backend never logs chat text (`--no-access-log`, no body logging).
 - Local test without keys: `TAIZU_FAKE_PROVIDERS=1 uvicorn app.main:app --port 8765`.
+
+## Live facts and languages
+
+- Before an answer (not in Safe mode, Code or small talk) a small model decides whether the web is needed and writes the search words, in any language (`api/app/planner.py`). If it doesn't answer in time, word rules decide. Meanwhile the answer is already being written, so ordinary questions don't wait.
+- Models are always told today's date and whether the web was searched. Without a search they must not state prices, rates, scores or news as current (`HONEST` in `api/app/search.py`).
+- Answers are in the language of the last message (`api/app/language.py`), or in the one chosen in Settings or in the mode sheet (`web/lib/answer-language.ts`).
 
 ## Public pages, privacy and SEO
 
@@ -89,6 +98,6 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 
 ## Visitors, sources and saving energy
 
-- Visitors can send one message a day without signing in. Limits: `GUEST_PER_ADDRESS` (5) and `GUEST_DAILY_TOTAL` (300) in Render. No search, images, files or memory.
-- Each web search costs one Tavily credit; showing sources costs nothing. TAIZU searches by itself for news, prices and facts (`needsFreshFacts` in `web/lib/sources.ts`), reuses the same search for 30 minutes, and still answers when searches run out.
-- Greetings use a fast model, long chats are trimmed to about 8,000 tokens of history, and slow or failing models rest longer each time (`api/app/lean.py`, `api/app/router/smart.py`).
+- Visitors can send one message a day without signing in. Limits: `GUEST_PER_ADDRESS` (5) and `GUEST_DAILY_TOTAL` (300) in Render. No images, files or memory. TAIZU searches the web for all of them together at most `GUEST_WEB_TOTAL` (15) times a day.
+- Each web search costs one Tavily credit; showing sources costs nothing. The same question is not searched twice within 30 minutes, and answers still come when searches run out.
+- Greetings use a fast model, long chats are trimmed to about 8,000 tokens of history (about 2,500 in Fast), and slow or failing models rest longer each time (`api/app/lean.py`, `api/app/router/smart.py`).
