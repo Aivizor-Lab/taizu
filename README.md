@@ -96,6 +96,12 @@ New tables are closed until a migration opens them: give `authenticated` only th
 - The browser records (`web/lib/voice.ts`), the backend has it written down (`api/app/voice.py`). Nobody chooses a language first: a model that knows many languages listens (Gemini). Whisper, at Cloudflare or Groq, steps in when it is slow, and does all the work in Safe mode and where Gemini isn't offered.
 - Two minutes at most, 40 a day (`VOICE_DAILY_LIMIT`), a few for visitors (`GUEST_VOICE_PER_ADDRESS`, `GUEST_VOICE_TOTAL`). Recordings are never stored.
 
+## Reading aloud
+
+- `api/app/speak.py` reads an answer in the accent of its language: Azure Speech first (Pakistani Urdu, Punjabi, Pashto, Hindi and most others), Gemini's voices where Azure has none or is out of reach, and otherwise the voice of the device (`web/lib/speech.ts`). Roman Urdu and similar texts, and Punjabi in Shahmukhi, are first written in the script the voice can read.
+- Needs `AZURE_SPEECH_KEY` and `AZURE_SPEECH_REGION` in Render: a Speech resource with the free tier F0, which gives 500,000 letters a month and stops instead of charging. `SPEAK_DAILY_LETTERS`, `GUEST_SPEAK_LETTERS` and `GUEST_SPEAK_TOTAL` share them out. `/status` shows `"speak"`.
+- Answers go in pieces, so the first words come quickly and what nobody hears isn't made.
+
 ## Live facts and languages
 
 - Before an answer (not in Safe mode, Code or small talk) a small model decides whether the web is needed and writes the search words, in any language (`api/app/planner.py`). If it doesn't answer in time, word rules decide. Meanwhile the answer is already being written, so ordinary questions don't wait.

@@ -136,6 +136,7 @@ export default function TaizuApp() {
   const [deleting, setDeleting] = useState(false);
   const [listening, setListening] = useState(false);
   const [speaking, setSpeaking] = useState<string | null>(null);
+  const [fetching, setFetching] = useState(false); // the voice is on its way
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
   const stopSpeak = useRef<(() => void) | null>(null);
@@ -935,11 +936,19 @@ export default function TaizuApp() {
 
   const toggleSpeak = (m: Msg) => {
     if (speaking === m.id) { stopSpeak.current?.(); return; }
-    const stop = speak(m.text, () => setSpeaking((s) => (s === m.id ? null : s)));
-    if (!stop) { setNotice("This device has no voice for this language yet."); return; }
-    stopSpeak.current = stop;
+    stopSpeak.current?.();
     setSpeaking(m.id);
+    setFetching(true);
+    stopSpeak.current = speak(m.text, {
+      safe: safe || !!m.safe, language,
+      onStart: () => setFetching(false),
+      onEnd: () => setSpeaking((s) => (s === m.id ? null : s)),
+      onNotice: setNotice,
+    });
   };
+  // Another chat is open or the answer was replaced: nobody could stop the voice there any more.
+  const gone = speaking !== null && !messages.some((m) => m.id === speaking);
+  useEffect(() => { if (gone) stopSpeak.current?.(); }, [gone]);
 
   const toggleListen = () => {
     if (listening) { closeVoice(); return; }
@@ -1652,8 +1661,8 @@ export default function TaizuApp() {
                       <div className="actions">
                         {m.text.length > 280 && <button onClick={() => openCanvas(m)} aria-label="Open in Canvas" title="Open in Canvas (edit, Word, PDF)"><IconDoc /></button>}
                         <button onClick={() => copyAnswer(m)} aria-label="Copy answer" title="Copy">{copiedId === m.id ? <span className="ok">Copied</span> : <IconCopy />}</button>
-                        {canSpeak() && (
-                          <button onClick={() => toggleSpeak(m)} aria-label={speaking === m.id ? "Stop reading" : "Read aloud"} aria-pressed={speaking === m.id} title={speaking === m.id ? "Stop" : "Read aloud"} className={speaking === m.id ? "on" : ""}>
+                        {(API_URL || canSpeak()) && (
+                          <button onClick={() => toggleSpeak(m)} aria-label={speaking === m.id ? "Stop reading" : "Read aloud"} aria-pressed={speaking === m.id} aria-busy={speaking === m.id && fetching} title={speaking === m.id ? "Stop" : "Read aloud"} className={speaking === m.id ? "on" : ""}>
                             {speaking === m.id ? <IconStop /> : <IconSpeaker />}
                           </button>
                         )}

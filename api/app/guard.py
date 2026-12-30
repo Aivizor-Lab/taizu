@@ -14,8 +14,8 @@ from app import auth, guests
 
 KB = 1024
 # The most a request may send. Pictures and recordings come from signed-in people; a visitor sends one short message or voice note.
-MOST = {"/chat": 14_000 * KB, "/image": 5_200 * KB, "/voice": 3_600 * KB}
-MOST_GUEST = {"/chat": 48 * KB, "/voice": 700 * KB}
+MOST = {"/chat": 14_000 * KB, "/image": 5_200 * KB, "/voice": 3_600 * KB, "/speak": 12 * KB}
+MOST_GUEST = {"/chat": 48 * KB, "/voice": 700 * KB, "/speak": 12 * KB}
 OTHERWISE = 4 * KB
 SLOWEST, SLOWEST_GUEST = 120, 30  # seconds to send it: phones on a weak connection need time, but not forever
 TOGETHER = 140_000 * KB  # everything being received or answered at one moment, so many large requests can't fill the memory

@@ -13,10 +13,10 @@ from typing import Annotated, Literal
 from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import auth, config, guests, images, keys, language, lean, limits, once, picture_plan, planner, race, search, voice
+from app import auth, config, guests, images, keys, language, lean, limits, once, picture_plan, planner, race, search, speak, voice
 from app.auth import User, current_user, user_or_guest
 from app.guard import Guard
 from app.providers.openai_compat import has_key
@@ -99,7 +99,7 @@ def status() -> dict:
     url = config.SUPABASE_URL
     return {"encryption": keys.state(), "images": images.available(), "image_problem": images.last_problem["image"],
             "web_search": search.available(), "web_search_problem": search.last_problem["search"], "quick_look": planner.report(),
-            "voice": voice.report(), "counts": limits.report(), "answers": {"at_work": once.at_work(), "last_problem": once.last_problem["answers"]}, "sign_in": {
+            "voice": voice.report(), "speak": speak.report(), "counts": limits.report(), "answers": {"at_work": once.at_work(), "last_problem": once.last_problem["answers"]}, "sign_in": {
         "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
         "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
     }, "models": [{
@@ -240,6 +240,33 @@ async def _hear(body: VoiceIn, user: User | None, visitor: str) -> dict:
             if limits.take(user.id, "voice"):
                 limits.settle(user, "voice")
     return {"text": heard.text, "language": language.spoken(heard.language, heard.text)}
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=1, max_length=speak.LONGEST)  # one piece of the answer
+    sample: str = Field(default="", max_length=speak.LONGEST)  # its beginning, so that every piece gets the same voice
+    safe: bool = False
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    language: str | None = Field(default=None, pattern=r'^[^\W\d_][^\n"<>{}\d]{1,39}$')  # the answer language they chose
+
+
+@app.post("/speak")
+async def read_aloud(body: SpeakIn, request: Request, user: User | None = Depends(user_or_guest)) -> Response:
+    """A piece of an answer as sound. Neither the text nor the sound is stored."""
+    who, letters = user.id if user else _visitor(request), len(body.text)
+    if limits.too_fast(f"aloud {who}"):
+        raise HTTPException(429, TOO_FAST)
+    if not speak.take(who, letters, user is None):
+        raise HTTPException(429, "You've used today's natural voice, so your device reads this. It's back tomorrow.")
+    try:
+        out = await speak.read(body.text, body.sample, body.safe, body.country, body.language)
+    except BaseException:  # also when the reader has gone
+        speak.give_back(who, letters)
+        raise
+    if out is None:
+        speak.give_back(who, letters)
+        raise HTTPException(503, "No natural voice can read this right now.")
+    return Response(out.sound, media_type=out.kind)
 
 
 def _visitor(request: Request) -> str:

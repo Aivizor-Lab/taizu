@@ -171,6 +171,21 @@ export async function askOnce<T>(path: string, body: object, signal?: AbortSigna
   }
 }
 
+const VOICE_WAIT = 20_000; // then the voice of the device reads instead
+
+/** A piece of an answer as sound. Throws when no natural voice can read it; it isn't tried again, because the device can read too. */
+export async function aloud(body: { text: string; sample: string; safe: boolean; language?: string }, signal: AbortSignal): Promise<Blob> {
+  if (!API_URL) throw new Error("no server");
+  const h = await headers(), code = await country(), late = new AbortController(), timer = setTimeout(() => late.abort(), VOICE_WAIT);
+  const stop = () => late.abort();
+  signal.addEventListener("abort", stop, { once: true });
+  try {
+    const r = await fetch(`${API_URL}/speak`, { method: "POST", headers: h, body: JSON.stringify({ ...body, country: code || undefined }), signal: late.signal });
+    if (!r.ok) throw new Error(await refusal(r, "no voice"));
+    return await r.blob();
+  } finally { clearTimeout(timer); signal.removeEventListener("abort", stop); }
+}
+
 export type Used = Record<"chat" | "safe" | "image" | "voice" | "web", [used: number, most: number]>;
 /** How much of today the signed-in user has used. */
 export async function usage(): Promise<Used> {

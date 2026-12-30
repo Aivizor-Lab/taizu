@@ -5,14 +5,14 @@ import time
 
 import pytest
 
-from app import auth, guard, guests, limits, once, planner, search, voice
+from app import auth, guard, guests, limits, once, planner, search, speak, voice
 from app.providers import openai_compat
 from app.router import smart
 
 
 @pytest.fixture(autouse=True)
 def empty_memory():
-    for d in (guests._seen, guests._total, limits._counts, limits._returned, limits._starts, limits._known, search._cache, planner._resting, voice._resting,
+    for d in (guests._seen, guests._total, limits._counts, limits._returned, limits._starts, limits._known, search._cache, planner._resting, voice._resting, speak._resting, speak._voices, speak._letters,
               smart._cooldown, smart._strikes, smart._answered, smart._speed, smart.last_error, auth._cache, auth._refused, guard._windows, once._answers, once._results,
               openai_compat._plain_only):
         d.clear()
