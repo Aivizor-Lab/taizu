@@ -3,7 +3,7 @@ import asyncio
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config, guests, lean, limits, registry, search
+from app import config, guests, lean, registry, search
 from app.main import app
 from app.router import smart
 
@@ -11,9 +11,6 @@ from app.router import smart
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setattr(config, "FAKE_PROVIDERS", True)
-    guests._seen.clear(); limits._counts.clear(); search._cache.clear()
-    smart._cooldown.clear(); smart._strikes.clear()
-    monkeypatch.setattr(guests, "_total", 0)
 
 
 def ask(text="tell me about rivers", headers=None, **kw):

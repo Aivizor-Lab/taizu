@@ -133,7 +133,7 @@ def test_picture_plan_only_edits_when_clearly_allowed():
 def test_picture_request_sends_the_right_things(monkeypatch):
     import httpx
     from fastapi.testclient import TestClient
-    from app import images, limits, main, picture_plan
+    from app import auth, images, limits, main, picture_plan
     sent = []
 
     async def post(url, headers=None, **kw):
@@ -146,7 +146,7 @@ def test_picture_request_sends_the_right_things(monkeypatch):
     monkeypatch.setattr(images._client, "post", post)
     monkeypatch.setattr(images, "available", lambda: True)
     monkeypatch.setattr(picture_plan, "plan", plan)
-    main.app.dependency_overrides[main.current_user] = lambda: "pic-user"
+    main.app.dependency_overrides[main.current_user] = lambda: auth.User("pic-user")
     try:
         c = TestClient(main.app)
         pic = "data:image/png;base64,iVBORw0KGgo="
@@ -154,9 +154,9 @@ def test_picture_request_sends_the_right_things(monkeypatch):
         assert sent[-1]["input_image_0"][2] == "image/png" and sent[-1]["prompt"][1] == "Red smoke"
         assert c.post("/image", json={"prompt": "aesthetic", "pictures": [pic], "layer": True}).status_code == 200
         assert "input_image_0" not in sent[-1] and "background only" in sent[-1]["prompt"][1]
-        used = sum(v for k, v in limits._counts.items() if k[0] == "pic-user")
+        used = limits.used("pic-user", "image")
         r = c.post("/image", json={"prompt": "bad", "pictures": [pic]})
-        assert r.status_code == 422 and sum(v for k, v in limits._counts.items() if k[0] == "pic-user") == used
+        assert r.status_code == 422 and limits.used("pic-user", "image") == used == 2
         assert c.post("/image", json={"prompt": "x", "pictures": ["https://evil.example/a.png"]}).status_code == 422
     finally:
         main.app.dependency_overrides.clear()

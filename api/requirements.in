@@ -1,0 +1,4 @@
+# What the server needs. After a change: uv pip compile --universal --generate-hashes --python-version 3.11 requirements.in -o requirements.txt
+fastapi==0.168.4
+httpx==0.29.0
+uvicorn[standard]==0.58.0

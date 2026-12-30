@@ -1,0 +1,3 @@
+# Only for running the tests.
+-c requirements.txt
+pytest==9.2.0

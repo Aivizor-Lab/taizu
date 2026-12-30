@@ -6,7 +6,8 @@ services:
     rootDir: api
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log
+    # No access log: it would show who asked and when. The limits keep a flood or a restart from hanging the server.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log --no-server-header --limit-concurrency 400 --timeout-keep-alive 30 --timeout-graceful-shutdown 25
     healthCheckPath: /health
     envVars:
       - key: APP_ENV

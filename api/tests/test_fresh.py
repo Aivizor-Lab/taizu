@@ -5,12 +5,14 @@ from datetime import datetime
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app import auth, config, guests, language, limits, main, planner, race, registry, search
+from app import auth, config, language, limits, main, planner, race, registry, search
 from app.providers import openai_compat as oc
 from app.providers.openai_compat import CutShort, ProviderError
 from app.router import smart
+from tests.conftest import sign_in_token
 
 NOW = datetime(2026, 12, 30, 16, 20)
 ME = {"Authorization": "Bearer test"}
@@ -19,9 +21,6 @@ ME = {"Authorization": "Bearer test"}
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     monkeypatch.setattr(config, "FAKE_PROVIDERS", True)
-    for d in (guests._seen, limits._counts, search._cache, smart._cooldown, smart._strikes, smart._answered, smart._speed, smart.last_error, planner._resting, auth._cache, oc._plain_only):
-        d.clear()
-    monkeypatch.setattr(guests, "_total", 0)
 
 
 def model(i, **k):
@@ -46,7 +45,7 @@ def ask(text, headers=ME, before=(), **kw):
     ("pakistan k petrol ka rate kya hy", "Roman Urdu"), ("mujhe python code likh do for sorting", "Roman Urdu"), ("tum kon ho", "Roman Urdu"),
     ("پاکستان میں پٹرول کی قیمت کیا ہے", "Urdu"), ("ما هو سعر النفط اليوم", "Arabic"), ("क्या आप मेरी मदद कर सकते हैं", "Hindi"),
     ("¿Cuál es la capital de Francia?", "Spanish"), ("Was ist das beste Restaurant in Berlin", "German"), ("Como fazer um bolo de chocolate", "Portuguese"),
-    ("今日の天気は", "Japanese"), ("قیمت بنزین در ایران چقدر است", None), ("Ali", None), ("123", None),
+    ("今日の天気は", "Japanese"), ("قیمت بنزین در ایران چقدر است", "Persian"), ("Ali", None), ("123", None),
 ])
 def test_language_of_a_message(text, expected):
     assert language.detect([text], "PK") == expected
@@ -133,9 +132,9 @@ def test_price_question_is_searched_without_the_globe():
     r, ev = ask("pakistan k petrol ka rate kya hy")
     kinds = [e["type"] for e in ev]
     assert kinds.index("searching") < kinds.index("sources") < kinds.index("delta")
-    assert limits._counts[("test-user", limits.dt.date.today().isoformat(), False, "web")] == 1
+    assert limits.used("test-user", "web") == 1
     ask("pakistan k petrol ka rate kya hy")  # the same question again costs no search
-    assert limits._counts[("test-user", limits.dt.date.today().isoformat(), False, "web")] == 1
+    assert limits.used("test-user", "web") == 1
 
 
 def test_no_search_for_ordinary_messages_code_or_safe_mode():
@@ -421,15 +420,17 @@ def test_known_sign_in_is_checked_again_in_the_background(monkeypatch):
     monkeypatch.setattr(auth, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     monkeypatch.setattr(config, "SUPABASE_URL", "https://x.supabase.co")
 
+    token = sign_in_token()
+
     async def go():
-        assert await auth.current_user("Bearer t") == "u1" and len(calls) == 1
-        assert await auth.current_user("Bearer t") == "u1" and len(calls) == 1
-        auth._cache["t"] = ("u1", auth.time.monotonic() - auth.FRESH - 1)
+        for _ in range(2):
+            assert await auth.current_user(f"Bearer {token}") == auth.User("u1", token) and len(calls) == 1
+        auth._cache[token] = ("u1", auth.time.monotonic() - auth.FRESH - 1)
         reply["code"] = 401  # signed out in the meantime
-        assert await auth.current_user("Bearer t") == "u1"
+        assert (await auth.current_user(f"Bearer {token}")).id == "u1"
         await asyncio.gather(*auth._checking.values())
         assert len(calls) == 2
-        with pytest.raises(Exception) as e:
-            await auth.current_user("Bearer t")
+        with pytest.raises(HTTPException) as e:
+            await auth.current_user(f"Bearer {token}")
         assert e.value.status_code == 401
     asyncio.run(go())
