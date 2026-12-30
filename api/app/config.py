@@ -35,6 +35,10 @@ GUEST_DAILY_TOTAL = int(os.getenv("GUEST_DAILY_TOTAL", "300"))
 GUEST_WEB_TOTAL = int(os.getenv("GUEST_WEB_TOTAL", "15"))  # web searches TAIZU may do for all visitors together
 GUEST_VOICE_PER_ADDRESS = int(os.getenv("GUEST_VOICE_PER_ADDRESS", "5"))
 GUEST_VOICE_TOTAL = int(os.getenv("GUEST_VOICE_TOTAL", "60"))
+# Reading answers aloud, counted in letters (an answer has about 900). Microsoft gives 500,000 a month for free.
+SPEAK_DAILY_LETTERS = int(os.getenv("SPEAK_DAILY_LETTERS", "10000"))
+GUEST_SPEAK_LETTERS = int(os.getenv("GUEST_SPEAK_LETTERS", "2500"))
+GUEST_SPEAK_TOTAL = int(os.getenv("GUEST_SPEAK_TOTAL", "10000"))
 
 # For local tests only: answer with a fake model instead of calling providers.
 FAKE_PROVIDERS = os.getenv("TAIZU_FAKE_PROVIDERS") == "1"

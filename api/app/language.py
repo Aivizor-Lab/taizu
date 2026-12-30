@@ -196,6 +196,34 @@ def detect(messages: list[str], country: str | None = None) -> str | None:
     return _one(" ".join(m[:500] for m in messages[-4:]), country)
 
 
+# Everyday words of languages that detect() leaves to the model, for choosing the voice that reads an answer aloud.
+_MORE = {name: frozenset(words.split()) for name, words in {
+    "Dutch": "het een van niet dat zijn voor met ook maar naar je wordt deze kunt", "Polish": "się nie jest na że do jak są lub oraz dla które może przez",
+    "Czech": "je se že na jako jsou nebo který pro také může jsem ale při", "Slovak": "je sa že na ako sú alebo ktorý pre tiež môže som ale pri", "Swedish": "och är att det som för inte med av på kan eller du har",
+    "Danish": "og er at det som for ikke med af på kan eller du har", "Norwegian": "og er å det som for ikke med av på kan eller du har", "Finnish": "ja on ei että se ovat tai kun myös voi mutta joka",
+    "Hungarian": "a az és hogy nem egy is van meg vagy ez lehet mint", "Romanian": "și este nu că în pentru cu sau sunt care din mai poate", "Vietnamese": "là và của không có được cho trong các với một những bạn",
+    "Filipino": "ang ng sa mga na ay hindi para ito kung ka mo", "Swahili": "na ya kwa ni wa katika kuwa hii ili au za kama", "Croatian": "je i da se na su za nije ili kao što koji može",
+    "Catalan": "els amb és per que una les dels més també però això", "Malay": "yang dan boleh untuk dengan ini adalah tidak awak ialah kerana", "Afrikaans": "die nie en het van is vir met jy wat ook kan",
+    "Russian": "и в не на что это как для или с можно если", "Ukrainian": "і в не на що це як для або з можна якщо та є", "Bulgarian": "и в не на че това как за или с може ако е да се", "Serbian": "и у не на да је за се или као што може су",
+    "Marathi": "आहे आणि नाही आहेत किंवा करा मध्ये हे तुम्ही", "Nepali": "छ हो गर्न छन् पनि यो लागि तपाईं हुन्छ",
+}.items()}
+
+
+def of_answer(text: str, country: str | None = None) -> str | None:
+    """The language of a longer text, such as an answer. None when no words settle it."""
+    text = text[:1500]
+    if found := _one(text, country):
+        return found
+    words = [w for w in (w.strip(".,;:!?()[]*#_\"'“”«»।-").lower() for w in text.split()) if w]
+    score = sorted(((sum(w in known for w in words) / max(len(words), 1), name) for name, known in _MORE.items()), reverse=True)
+    return score[0][1] if score[0][0] >= 0.12 and score[0][0] > score[1][0] else None
+
+
+def nearest_urdu(text: str) -> str:
+    """Saraiki's own letters as the nearest ones of Urdu, for a voice that only knows those."""
+    return text.translate({ord(a): b for a, b in zip("ٻڄڳڱݙڋݨڻ", "بجگگڈڈنن", strict=True)})
+
+
 _CODES = {"ur": "Urdu", "hi": "Hindi", "pa": "Punjabi", "ps": "Pashto", "sd": "Sindhi", "fa": "Persian", "ar": "Arabic", "ne": "Nepali", "mr": "Marathi", "en": "English"}
 _LATIN_TOO = ("Urdu", "Hindi", "Punjabi", "Saraiki", "Pashto", "Sindhi")
 
