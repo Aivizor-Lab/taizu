@@ -44,6 +44,7 @@ export default function Voice({ tone, safe, before, onDone, onCancel, ref }: Pro
   const send = useRef(false);
   const job = useRef<AbortController | null>(null);
   const card = useRef<HTMLDivElement | null>(null);
+  const take = useRef<HTMLButtonElement>(null);
   const act = useRef({ safe, before, onDone, onCancel });
   useEffect(() => { act.current = { safe, before, onDone, onCancel }; });
 
@@ -102,6 +103,7 @@ export default function Voice({ tone, safe, before, onDone, onCancel, ref }: Pro
   }, []);
 
   useEffect(() => (card.current ? glassEdge(card.current, 26, 60, 12) : undefined), []);
+  useEffect(() => { if (phase === "hearing") take.current?.focus({ preventScroll: true }); }, [phase]); // Enter takes the words
 
   const live = phase === "opening" || phase === "hearing", left = LONGEST - seconds;
   return (
@@ -124,7 +126,7 @@ export default function Voice({ tone, safe, before, onDone, onCancel, ref }: Pro
           <button type="button" className="btn" onClick={write} autoFocus><IconRedo />Try again</button>
         ) : (
           <>
-            <button type="button" className="btn round" onClick={() => finish(false)} aria-label="Use these words" title="Put the words in the chat bar" disabled={phase !== "hearing"}><IconCheck /></button>
+            <button type="button" ref={take} className="btn round" onClick={() => finish(false)} aria-label="Use these words" title="Put the words in the chat bar" disabled={phase !== "hearing"}><IconCheck /></button>
             <button type="button" className="ic send" onClick={() => finish(true)} aria-label="Send" title="Send" disabled={phase !== "hearing"}><IconSend /></button>
           </>
         )}

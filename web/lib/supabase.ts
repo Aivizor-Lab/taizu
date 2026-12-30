@@ -227,14 +227,18 @@ export async function exportMyData(): Promise<unknown> {
       if ((data?.length ?? 0) < 1000) return rows;
     }
   };
-  const [folders, conversations, messages, memories] = await Promise.all([
+  // Without migration 0006 there are no counts yet. That must not stop the download.
+  const counts = sb.from("usage_daily").select("day, kind, used").order("day").then(({ data }) => data ?? []);
+  const [folders, conversations, messages, memories, daily_counts] = await Promise.all([
     all<{ name: string }>("folders", "id, name, created_at"),
     all<{ id: string; title: string }>("conversations", "id, title, folder_id, section, created_at, updated_at"),
     all<{ conversation_id: string; content: string }>("messages", "id, conversation_id, role, content, model, created_at"),
     all<{ content: string }>("memories", "id, content, created_at"),
+    counts,
   ]);
   return {
     exported_at: new Date().toISOString(),
+    daily_counts,
     memories: await Promise.all(memories.map(async (m) => ({ ...m, content: await unlock(u, "memories", m.content) }))),
     folders: await Promise.all(folders.map(async (f) => ({ ...f, name: await unlock(u, "folders", f.name) }))),
     conversations: await Promise.all(conversations.map(async (c) => ({ ...c, title: await unlock(u, chatScope(c.id), c.title) }))),

@@ -21,7 +21,7 @@ taizu/
     app/providers/  One adapter per AI provider
     tests/
   supabase/     Database: migrations, and a test that tries to break in
-  .github/      Checks that run for every change, and monthly package updates
+  .github/      Checks that run for every change
 ```
 
 ## Look and motion
@@ -83,7 +83,7 @@ New tables are closed until a migration opens them: give `authenticated` only th
 
 ## Security and reliability
 
-- **The door** (`api/app/guard.py`): how often, how large, and who is asking is checked before a request is read. A false sign-in never reaches the database or an AI provider.
+- **The door** (`api/app/guard.py`): how often, how large, and who is asking is checked before a request is read. A false sign-in is refused at the door.
 - **One request, one answer** (`api/app/once.py`): the browser gives every message, picture and voice note an id. If the connection drops or the server restarts, the same request is sent again and the answer goes on where it stopped, made and counted once. Rows are saved with ids made in the browser too, so saving again never makes a second copy.
 - **Fair shares** (`api/app/limits.py`): daily limits are counted on the server and in the database (`usage_daily`, migration 0006), so they are right after a restart and on every device. What TAIZU couldn't answer is given back. People see their day in Settings.
 - **The website** may only load from and talk to itself, the backend and the database (`web/next.config.ts`). Code from answers runs in `web/public/run.html`, a sealed page without any access to TAIZU.
