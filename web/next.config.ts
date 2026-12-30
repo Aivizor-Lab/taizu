@@ -1,7 +1,9 @@
 import type { NextConfig } from "next";
 
 const origin = (url: string | undefined) => { try { return new URL(url ?? "").origin; } catch { return ""; } };
-const database = origin(process.env.NEXT_PUBLIC_SUPABASE_URL);
+const server = origin(process.env.NEXT_PUBLIC_API_URL), database = origin(process.env.NEXT_PUBLIC_SUPABASE_URL);
+// If one of the addresses is missing or misspelt, the site should still work: then any https address is allowed.
+const ours = server && database ? `${server} ${database} ${database.replace(/^http/, "ws")}` : "https: wss:";
 
 // What a page of TAIZU may load and where it may send something: TAIZU's own site, its server and its database, and
 // nothing else. So even if someone managed to slip a script or a hidden picture into a page, it couldn't carry chats away.
@@ -14,7 +16,7 @@ const POLICY = [
   "font-src 'self' data:",
   "media-src 'self' data: blob:",
   "worker-src 'self' blob:",
-  `connect-src 'self' ${origin(process.env.NEXT_PUBLIC_API_URL)} ${database} ${database.replace(/^http/, "ws")}`.trimEnd(),
+  `connect-src 'self' ${ours}`,
   "frame-src 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
