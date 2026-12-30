@@ -106,3 +106,37 @@ def test_error_reason_never_repeats_provider_text():
     assert "at once" in _reason(429, "Rate limit reached for requests")
     assert _reason(429, "my secret message") == "HTTP 429"
     assert _reason(400, "bad input: my secret message") == "HTTP 400"
+
+
+def test_gemini_limits_and_effort(monkeypatch):
+    import asyncio
+    import httpx
+    import pytest
+    from app import registry  # noqa: F401  fills EFFORT from models.json
+    from app.providers import openai_compat as oc
+    assert "daily limit" in oc._reason(429, '{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}')
+    assert "at once" in oc._reason(429, '{"quotaId": "GenerateRequestsPerMinutePerProjectPerModel-FreeTier"}')
+    sent, reply = [], {"code": 200, "text": 'data: {"choices":[{"delta":{"content":"hi"}}]}\n\ndata: [DONE]\n\n'}
+
+    def handler(req):
+        sent.append(__import__("json").loads(req.content))
+        return httpx.Response(reply["code"], text=reply["text"])
+    monkeypatch.setattr(oc, "_client", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    for k in ("GEMINI_API_KEY", "OPENROUTER_API_KEY", "CLOUDFLARE_API_TOKEN"):
+        monkeypatch.setenv(k, "x")
+
+    async def ask(provider, model, safe=False):
+        return "".join([p async for p in oc.stream(provider, model, [{"role": "user", "content": "x"}], safe)])
+    assert asyncio.run(ask("gemini", "gemini-4-hydrogen")) == "hi"
+    assert sent[-1]["reasoning_effort"] == "medium" and sent[-1]["max_tokens"] == 12000
+    asyncio.run(ask("gemini", "gemini-3.8-flash"))
+    assert sent[-1]["reasoning_effort"] == "low"
+    asyncio.run(ask("cloudflare", "@cf/openai/gpt-oss-120b", True))
+    assert sent[-1]["max_tokens"] == 4096 and "reasoning_effort" not in sent[-1] and "provider" not in sent[-1]
+    asyncio.run(ask("openrouter", "z-ai/glm-5.3:free", True))
+    assert sent[-1]["provider"] == {"data_collection": "deny", "zdr": True}
+    for quota, rest in (("PerDay", 3600), ("PerMinute", 60)):
+        reply.update(code=429, text='{"error":{"details":[{"quotaId":"GenerateRequests' + quota + 'PerProjectPerModel-FreeTier"}]}}')
+        with pytest.raises(oc.ProviderError) as e:
+            asyncio.run(ask("gemini", "gemini-4-hydrogen"))
+        assert e.value.cooldown == rest

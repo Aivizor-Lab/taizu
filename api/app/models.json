@@ -1,6 +1,25 @@
 {
-  "_note": "TAIZU model registry. Edit this file to add, remove or reorder models: no code change needed. Order matters: earlier models are tried first. 'privacy': 'safe' only for providers whose official terms say they do not train on or keep user data. Run `python -m app.check_models` after adding keys to confirm every id exists. 'blocked_regions': EEA_UK_CH means the model is skipped for users there (Gemini's free tier may not serve them). 'first_token_seconds' (optional) is how long to wait for a model to start answering.",
+  "_note": "TAIZU model registry. Edit this file to add, remove or reorder models: no code change needed. Order matters: earlier models are tried first, so in Best the model with the best answers comes first (compare Artificial Analysis scores when changing it). 'privacy': 'safe' only for providers whose official terms say they do not train on or keep user data. Run `python -m app.check_models` after adding keys to confirm every id exists. 'blocked_regions': EEA_UK_CH means the model is skipped for users there (Gemini's free tier may not serve them). 'first_token_seconds' (optional) is how long to wait for a model to start answering about a picture, 'start_seconds' the same for text. 'effort' (optional) is how much a Gemini model thinks. 'steady' marks models that are rarely busy. 'no_retention' asks OpenRouter only for hosts that keep nothing.",
   "models": [
+    {
+      "id": "gemini-hydrogen",
+      "label": "Gemini 4 Hydrogen",
+      "provider": "gemini",
+      "model": "gemini-4-hydrogen",
+      "privacy": "standard",
+      "best": [
+        "chat",
+        "research",
+        "code",
+        "document",
+        "vision"
+      ],
+      "fast": [],
+      "blocked_regions": "EEA_UK_CH",
+      "effort": "medium",
+      "start_seconds": 14,
+      "first_token_seconds": 30
+    },
     {
       "id": "glm53-or",
       "label": "GLM-5.3",
@@ -31,6 +50,26 @@
       ]
     },
     {
+      "id": "gemini-flash",
+      "label": "Gemini 3.8 Flash",
+      "provider": "gemini",
+      "model": "gemini-3.8-flash",
+      "privacy": "standard",
+      "best": [
+        "chat",
+        "research",
+        "code",
+        "document",
+        "vision"
+      ],
+      "fast": [
+        "research"
+      ],
+      "blocked_regions": "EEA_UK_CH",
+      "first_token_seconds": 45,
+      "start_seconds": 9
+    },
+    {
       "id": "glm-flash-zai",
       "label": "GLM-4.7-Flash",
       "provider": "zai",
@@ -56,22 +95,25 @@
       ]
     },
     {
-      "id": "gemini-flash",
-      "label": "Gemini Flash",
+      "id": "gemini-flash-lite",
+      "label": "Gemini Flash-Lite",
       "provider": "gemini",
-      "model": "gemini-flash-latest",
+      "model": "gemini-flash-lite-latest",
       "privacy": "standard",
       "best": [
         "chat",
         "research",
-        "vision",
-        "document"
+        "code",
+        "document",
+        "vision"
       ],
       "fast": [
-        "research"
+        "chat",
+        "vision"
       ],
       "blocked_regions": "EEA_UK_CH",
-      "first_token_seconds": 45
+      "first_token_seconds": 30,
+      "start_seconds": 7
     },
     {
       "id": "nemotron-ultra",
@@ -81,22 +123,6 @@
       "privacy": "standard",
       "best": [],
       "fast": []
-    },
-    {
-      "id": "gemini-flash-lite",
-      "label": "Gemini Flash-Lite",
-      "provider": "gemini",
-      "model": "gemini-flash-lite-latest",
-      "privacy": "standard",
-      "best": [
-        "vision"
-      ],
-      "fast": [
-        "chat",
-        "vision"
-      ],
-      "blocked_regions": "EEA_UK_CH",
-      "first_token_seconds": 30
     },
     {
       "id": "nemotron-vl",
@@ -118,7 +144,6 @@
       "model": "google/gemma-4-31b-it:free",
       "privacy": "standard",
       "best": [
-        "chat",
         "vision"
       ],
       "fast": [

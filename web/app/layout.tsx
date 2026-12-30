@@ -1,12 +1,21 @@
+import { Suspense } from "react";
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import { Funnel_Display, Inter } from "next/font/google";
 import "./globals.css";
 import { SITE_URL } from "@/lib/site";
 import { THEME_BG } from "@/lib/theme";
 import { ThemeScript, ThemeWatcher } from "@/components/Theme";
+import Light from "@/components/Light";
+import { LensPages } from "@/components/LensLink";
 
 const inter = Inter({
   variable: "--font-inter",
+  subsets: ["latin"],
+});
+
+// Headlines only: round letters, like TAIZU's lenses.
+const display = Funnel_Display({
+  variable: "--font-display",
   subsets: ["latin"],
 });
 
@@ -28,9 +37,9 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${inter.variable} h-full antialiased`} data-theme="dark" suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${display.variable} h-full antialiased`} data-theme="dark" suppressHydrationWarning>
       <head><ThemeScript /></head>
-      <body><ThemeWatcher />{children}</body>
+      <body><ThemeWatcher /><Light /><Suspense fallback={null}><LensPages /></Suspense>{children}</body>
     </html>
   );
 }

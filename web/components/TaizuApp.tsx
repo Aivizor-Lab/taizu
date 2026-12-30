@@ -1,9 +1,14 @@
 "use client";
 
-import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import type { User } from "@supabase/supabase-js";
+import Link from "./LensLink";
 import { Logo } from "./Logo";
+import Glide from "./Glide";
+import Words from "./Words";
+import Hello from "./Hello";
+import LivingLine from "./LivingLine";
+import Voice from "./Voice";
 import Markdown from "./Markdown";
 import Sources from "./Sources";
 import { lockVault } from "@/lib/vault";
@@ -11,7 +16,11 @@ import { alreadyKnown, factFromUser, splitMemory } from "@/lib/memory";
 import Preview from "./Preview";
 import { ThemeSwitch } from "./Theme";
 import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT, CANVAS_SAVED_EVENT } from "./Canvas";
-import { canListen, canSpeak, listen, speak } from "@/lib/speech";
+import { canListen, canSpeak, speak } from "@/lib/speech";
+import { setLight } from "@/lib/light";
+import { lensState, warmLens } from "@/lib/lens";
+import { glassEdge } from "@/lib/glass";
+import { fly, standing, still, stretch } from "@/lib/motion";
 import { asksAbout, makeImage, shapeFor, wantsBackdrop, wantsChange, wantsEdit, wantsImage, GEN_TAG, type ImageSize } from "@/lib/images";
 
 // Requests for a piece of writing to keep: these open in the Canvas when done.
@@ -33,7 +42,7 @@ import {
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; memoryNote?: string; image?: string; imageGone?: boolean; prompt?: string; source?: Attachment[]; cutout?: Attachment };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; memoryNote?: string; image?: string; imageGone?: boolean; prompt?: string; source?: Attachment[]; cutout?: Attachment; shape?: ImageSize };
 type Spot = "button" | "seat" | "corner";
 
 // A saved message: user messages may carry files.
@@ -55,7 +64,7 @@ const ZU_HIDDEN_KEY = "taizu-zu-hidden";
 const SAFE_KEY = "taizu-safe-mode";
 const SIDE_KEY = "taizu-sidebar-width";
 const SIDE_MIN = 220, SIDE_MAX = 420, SIDE_DEFAULT = 272;
-const SAFE_PREVIEW_MODEL = "GLM-5.3";
+const SAFE_PREVIEW_MODEL = "gpt-oss-120b on Cloudflare"; // what Safe mode asks first (api/app/models.json)
 // Visitors can try one message a day before signing in. It moves into their account when they do.
 const GUEST_USED_KEY = "taizu-guest-day";
 const GUEST_CHAT_KEY = "taizu-guest-chat";
@@ -80,6 +89,7 @@ export default function TaizuApp() {
   const safe = useSyncExternalStore(subscribeSafe, readSafe, () => false);
   const [model, setModel] = useState(PREVIEW_MODELS.chat.best);
   const [modelFade, setModelFade] = useState(false);
+  const [leaving, setLeaving] = useState(false); // the notice is fading out
   const [input, setInput] = useState("");
   const [messages, setMessages] = useState<Msg[]>([]);
   const [busy, setBusy] = useState(false);
@@ -114,7 +124,6 @@ export default function TaizuApp() {
   const [speaking, setSpeaking] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const stopRef = useRef<(() => void) | null>(null);
-  const stopListen = useRef<(() => void) | null>(null);
   const stopSpeak = useRef<(() => void) | null>(null);
   const [continuing, setContinuing] = useState(false);
   const [chats, setChats] = useState<Conversation[]>([]);
@@ -125,6 +134,7 @@ export default function TaizuApp() {
   // Where each answer on screen is saved, so Canvas edits can be saved too.
   const savedAs = useRef(new Map<string, { chat: string; row: string; sources?: Source[] }>());
   const [notice, setNotice] = useState("");
+  const [opening, setOpening] = useState(false); // a saved chat is coming into focus
   const [pawsOn, setPawsOn] = useState(false);
   const [clipH, setClipH] = useState<number | null>(null);
   const [pawPos, setPawPos] = useState({ x: -200, y: -200 });
@@ -143,9 +153,10 @@ export default function TaizuApp() {
   const justDragged = useRef(false);
 
   const tryBtn = useRef<HTMLButtonElement>(null);
-  const bigLogo = useRef<SVGSVGElement>(null);
-  const logoSlot = useRef<SVGSVGElement>(null);
+  const bigLogo = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLFormElement>(null);
+  const voiceCard = useRef<HTMLDivElement>(null);
+  const sentFrom = useRef<{ box: DOMRect; last: number } | null>(null);
   const zuWrap = useRef<HTMLDivElement>(null);
   const thread = useRef<HTMLDivElement>(null);
   const spot = useRef<Spot>("button");
@@ -155,7 +166,6 @@ export default function TaizuApp() {
   const hiddenRef = useRef(false);
 
   const hasBackend = supabase() !== null;
-  const still = () => typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   const newLocalId = () => `local-${localId.current++}`;
 
   // Where Zu should sit for the current spot.
@@ -164,8 +174,9 @@ export default function TaizuApp() {
       const r = tryBtn.current.getBoundingClientRect();
       return { x: r.left + r.width / 2 - ZU_W / 2, y: r.top - ZU_H + 16, s: 1 };
     }
-    if (bar.current) {
-      const r = bar.current.getBoundingClientRect();
+    const shelf = voiceCard.current ?? bar.current;
+    if (shelf) {
+      const r = standing(shelf);
       const x = s === "corner" ? r.right - ZU_W * CHAT_SCALE - 6 : r.left + r.width * 0.5 - (ZU_W * CHAT_SCALE) / 2;
       return { x, y: r.top - ZU_H * CHAT_SCALE + 12, s: CHAT_SCALE };
     }
@@ -197,15 +208,16 @@ export default function TaizuApp() {
 
   // The paws sit on the middle of the chat bar's top edge.
   const placePaws = useCallback(() => {
-    const r = bar.current?.getBoundingClientRect();
-    if (!r) return;
+    const shelf = voiceCard.current ?? bar.current;
+    if (!shelf) return;
+    const r = standing(shelf);
     setPawPos({ x: r.left + r.width / 2 - 42, y: r.top - 20 });
     if (hiddenRef.current) setClipH(r.top);
   }, []);
 
   // Tap Zu: he slides down behind the chat bar and leaves his paws on the edge.
   const hideZu = useCallback(() => {
-    const el = zuWrap.current, r = bar.current?.getBoundingClientRect();
+    const el = zuWrap.current, r = bar.current && standing(bar.current);
     if (!el || !r || hiddenRef.current) return;
     hiddenRef.current = true;
     try { localStorage.setItem(ZU_HIDDEN_KEY, "1"); } catch {}
@@ -269,33 +281,46 @@ export default function TaizuApp() {
     }
   }, []);
 
-  // The signature "Try TAIZU AI" animation into the app.
+  // "Try TAIZU AI": you fly through the glasses (lib/light.ts), and the button stretches into the chat bar.
   const enterApp = useCallback(() => {
     if (startedRef.current) return;
     startedRef.current = true;
+    const from = tryBtn.current?.getBoundingClientRect();
     setStarted(true);
     setAskSignIn(false);
     setMood("idle");
-    const big = bigLogo.current, slot = logoSlot.current;
-    const dock = () => setLogoDocked(true);
-    if (big && slot && !still()) {
-      const a = big.getBoundingClientRect(), b = slot.getBoundingClientRect();
-      const dx = b.left + b.width / 2 - (a.left + a.width / 2);
-      const dy = b.top + b.height / 2 - (a.top + a.height / 2);
-      const sc = b.width / a.width;
-      big.animate(
-        [{ transform: "none" }, { transform: "scale(1.22)", offset: 0.3 }, { transform: `translate(${dx}px,${dy}px) scale(${sc})` }],
-        { duration: 1200, easing: "cubic-bezier(.5,0,.2,1)", fill: "forwards" },
-      ).onfinish = dock;
-    } else dock();
+    if (from && bar.current && !still()) stretch(from, bar.current);
+    setTimeout(() => setLogoDocked(true), still() ? 0 : 750);
     setTimeout(() => moveZu("seat", true), still() ? 0 : 350);
     let wantsHidden = false;
     try { wantsHidden = localStorage.getItem(ZU_HIDDEN_KEY) === "1"; } catch {}
     if (wantsHidden) setTimeout(hideZu, still() ? 0 : 1500);
   }, [moveZu, hideZu]);
 
+  // The light behind everything: glass on the home page, large quiet rims in the app.
+  const inChat = messages.length > 0;
+  useEffect(() => {
+    const place = () => {
+      const r = bar.current && standing(bar.current);
+      setLight({ hero: started ? null : bigLogo.current?.getBoundingClientRect() ?? null, seat: r ? { x: r.left + r.width / 2, y: r.top + r.height / 2 } : null, section: started ? section : "chat", calm: started && inChat ? 1 : 0, busy: started && busy });
+    };
+    place();
+    window.addEventListener("resize", place);
+    // The headline's typeface arrives a moment later and moves the glasses a little.
+    const hero = new ResizeObserver(place);
+    if (!started && bigLogo.current?.parentElement) hero.observe(bigLogo.current.parentElement);
+    return () => { window.removeEventListener("resize", place); hero.disconnect(); };
+  }, [started, section, inChat, busy]);
+
   // The free server sleeps when idle. Wake it while the visitor is still on the home page, not when they press Try.
   useEffect(() => { warmUp(); }, []);
+  useEffect(() => { const t = setTimeout(warmLens, 1500); return () => clearTimeout(t); }, []);
+
+  // The chat bar and the first button are real glass: what slides under their edge bends.
+  useEffect(() => {
+    const off = [bar.current && glassEdge(bar.current, 22, 54, 10), tryBtn.current && glassEdge(tryBtn.current, 24, 70, 5)];
+    return () => off.forEach((f) => f && f());
+  }, []);
 
   // Place Zu on first paint and keep it in place on resize.
   useEffect(() => {
@@ -396,6 +421,7 @@ export default function TaizuApp() {
     const t = thread.current;
     if (t) t.scrollTo({ top: t.scrollHeight, behavior: smooth ? "smooth" : "instant" });
   }, []);
+  const keepEnd = useCallback(() => { if (stick.current) toEnd(); }, [toEnd]);
   useEffect(() => {
     const t = thread.current;
     if (!t) return;
@@ -425,7 +451,16 @@ export default function TaizuApp() {
     t.addEventListener("keydown", onKey);
     t.addEventListener("scroll", onScroll, { passive: true });
     t.addEventListener("scrollend", onScrollEnd);
+    // A panel opened beside the chat, or the window changed: the text wraps differently now.
+    const onResize = () => requestAnimationFrame(() => {
+      if (stick.current) t.scrollTo({ top: t.scrollHeight, behavior: "instant" });
+      lastTop = t.scrollTop;
+      lastHeight = t.scrollHeight;
+      onScroll();
+    });
+    window.addEventListener("resize", onResize);
     return () => {
+      window.removeEventListener("resize", onResize);
       t.removeEventListener("wheel", onWheel);
       t.removeEventListener("touchmove", leave);
       t.removeEventListener("keydown", onKey);
@@ -463,6 +498,18 @@ export default function TaizuApp() {
     setTimeout(() => { setModel(m); setModelFade(false); }, 250);
     return m;
   };
+
+  // Notices leave by themselves, or with OK.
+  useEffect(() => {
+    if (!notice || notice === WAKING) return;
+    const t = setTimeout(() => setLeaving(true), Math.max(5000, notice.length * 65));
+    return () => clearTimeout(t);
+  }, [notice]);
+  useEffect(() => {
+    if (!leaving) return;
+    const t = setTimeout(() => { setNotice(""); setLeaving(false); }, still() ? 0 : 280);
+    return () => clearTimeout(t);
+  }, [leaving]);
 
   const onTry = () => {
     if (!user) warmUp();
@@ -510,7 +557,7 @@ export default function TaizuApp() {
     try { localStorage.setItem(SAFE_KEY, on ? "1" : "0"); } catch {}
     window.dispatchEvent(new Event(SAFE_EVENT));
     setNotice(on
-      ? "Safe mode is on. TAIZU only uses AI providers whose terms say they don't train on your chats. Answers may be a little slower."
+      ? "Safe mode is on. Your chat goes only to Cloudflare, or to Groq as a backup. Their terms say they don't train on it."
       : "Safe mode is off. TAIZU uses the best available model for each question.");
     if (on) { setModelFade(true); setTimeout(() => { setModel(SAFE_PREVIEW_MODEL); setModelFade(false); }, 250); }
     else showModel("chat");
@@ -532,15 +579,28 @@ export default function TaizuApp() {
     const text = input.trim();
     if (!text && !files.length) return;
     if (guest && (guestUsed() || messages.length > 0 || section === "image" || wantsImage(text))) { needAccount(); return; }
-    stopListen.current?.();
+    const last = thread.current?.lastElementChild;
+    if (bar.current && !still()) sentFrom.current = { box: bar.current.getBoundingClientRect(), last: last?.classList.contains("msg") ? last.getBoundingClientRect().top : 0 };
     setInput("");
+    setNotice((n) => (n === WAKING ? n : ""));
     stick.current = true;
-    requestAnimationFrame(() => toEnd(true));
     const sent = files;
     setFiles([]);
     requestAnimationFrame(() => { moveZu("seat", true); placePaws(); });
     ask(text, false, sent);
   };
+
+  // The new message flies from the bar to its place.
+  useLayoutEffect(() => {
+    const from = sentFrom.current, list = thread.current;
+    if (!from || !list) return;
+    const mine = list.querySelectorAll<HTMLElement>(":scope > .msg.u"), bubble = mine[mine.length - 1];
+    if (!bubble) return;
+    sentFrom.current = null;
+    toEnd();
+    const before = bubble.previousElementSibling;
+    fly(from.box, bubble, before && from.last ? from.last - before.getBoundingClientRect().top : 0);
+  }, [messages, toEnd]);
 
   const addFiles = async (list: FileList | File[]) => {
     const picked = Array.from(list);
@@ -582,13 +642,17 @@ export default function TaizuApp() {
     const hasImage = attached.some((f) => f.kind === "image");
     const cat: Category = hasImage ? "research" : section === "code" ? "code" : detectCategory(text);
     const m = safe ? SAFE_PREVIEW_MODEL : showModel(cat);
-    const mode = fast ? "fast" : "best";
+    const mode = fast && !safe ? "fast" : "best"; // Safe mode has no Best or Fast inside it
     setRole(ZU_ROLE[cat]);
     setMood("thinking");
     const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
     const userMsg: Msg = { id: newLocalId(), from: "user", text, files: attached.length ? attached : undefined };
-    setMessages(again ? base : [...base, userMsg]);
     const turn = again ? base : [...base, userMsg];
+    // Search when the user turned it on, or by itself for news, prices, scores and the like.
+    const useWeb = Boolean(API_URL) && !safe && !guest && (web || (section === "chat" && needsFreshFacts(text)));
+    const id = newLocalId();
+    const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
+    setMessages([...turn, { id, from: "taizu", text: "", streaming: true, safe, searching: useWeb }]);
 
     // Save to the user's account (never for a temporary chat).
     let chatId = activeChat;
@@ -625,7 +689,6 @@ export default function TaizuApp() {
 
     // Real answers from the Smart Router.
     if (API_URL) {
-      const id = newLocalId();
       const usable = turn.filter((x) => (x.text || x.files?.length) && !x.failed).slice(-30);
       const history = usable.map((x, i) => ({
         role: x.from === "user" ? ("user" as const) : ("assistant" as const),
@@ -634,16 +697,12 @@ export default function TaizuApp() {
           ? modelContent(x.text, (x.files ?? []).map((f) => (i === usable.length - 1 ? f : { ...f, dataUrl: undefined })))
           : x.text,
       }));
-      // Search when the user turned it on, or by itself for news, prices, scores and the like.
-      const useWeb = !safe && !guest && (web || (section === "chat" && needsFreshFacts(text)));
-      setMessages((list) => [...list, { id, from: "taizu", text: "", streaming: true, safe, searching: useWeb }]);
       let reply = "";
       let used = "";
       let found: Source[] | undefined;
       const remember = memoryOn && !temp && !guest;
       const ctrl = new AbortController();
       stopRef.current = () => ctrl.abort();
-      const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
       try {
         await streamChat({ messages: history, mode, safe, tone, web: useWeb, web_auto: useWeb && !web, section, memory: remember ? memories.map((x) => x.content) : [], memory_on: remember }, (ev) => {
           if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
@@ -652,10 +711,12 @@ export default function TaizuApp() {
           else if (ev.type === "notice") { patch({ searching: false }); setNotice(ev.message); }
           else if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
           else if (ev.type === "model" || ev.type === "switch") {
-            used = ev.model;
-            patch({ model: ev.model });
+            // In Safe mode it matters who runs the model, so the badge says it.
+            const shown = ev.host ? `${ev.model} on ${ev.host}` : ev.model;
+            used = shown;
+            patch({ model: shown });
             setModelFade(true);
-            setTimeout(() => { setModel(ev.model); setModelFade(false); }, 250);
+            setTimeout(() => { setModel(shown); setModelFade(false); }, 250);
           } else if (ev.type === "delta") {
             if (!reply) setMood("idle");
             reply += ev.text;
@@ -692,16 +753,15 @@ export default function TaizuApp() {
     // Preview answers (no backend yet, or signed out).
     const wait = setTimeout(() => {
       setMood("idle");
-      const id = newLocalId();
       const reply = SAMPLE_REPLIES[cat];
       const words = reply.split(" ");
       const shown = safe ? SAFE_PREVIEW_MODEL : m;
-      setMessages((list) => [...list, { id, from: "taizu", text: "", model: shown, streaming: true, safe }]);
+      patch({ model: shown });
       let i = 0;
       const tick = setInterval(() => {
         i++;
         const done = i >= words.length;
-        setMessages((list) => list.map((x) => (x.id === id ? { ...x, text: words.slice(0, i).join(" "), streaming: !done } : x)));
+        patch({ text: words.slice(0, i).join(" "), streaming: !done });
         if (done) {
           clearInterval(tick);
           finish(reply, shown);
@@ -709,11 +769,11 @@ export default function TaizuApp() {
       }, 45);
       stopRef.current = () => {
         clearInterval(tick);
-        setMessages((list) => list.map((x) => (x.id === id ? { ...x, streaming: false } : x)));
+        patch({ streaming: false });
         finish(words.slice(0, i).join(" "), shown, i === 0);
       };
     }, 1800);
-    stopRef.current = () => { clearTimeout(wait); finish("", m, true); };
+    stopRef.current = () => { clearTimeout(wait); patch({ text: "Stopped.", failed: true, streaming: false }); finish("", m, true); };
   };
 
   // Makes a picture. Pictures are shown here and can be downloaded; they are not stored on TAIZU's servers.
@@ -726,7 +786,8 @@ export default function TaizuApp() {
     const given = followUp ? [] : from;
     const userMsg: Msg = { id: newLocalId(), from: "user", text, files: given.length ? given : undefined };
     const id = newLocalId();
-    setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, prompt: text, source: from.length ? from : undefined }]);
+    const shape = section === "image" && !from.length ? imgSize : shapeFor(text, section === "image" ? imgSize : "square");
+    setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, model: PREVIEW_MODELS.image.best, prompt: text, shape, source: from.length ? from : undefined }]);
     let chatId = activeChat;
     const saving = !temp;
     if (saving) {
@@ -746,7 +807,7 @@ export default function TaizuApp() {
     const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
     showModel("image");
     try {
-      const out = await makeImage(text, section === "image" && !from.length ? imgSize : shapeFor(text, section === "image" ? imgSize : "square"), from, safe);
+      const out = await makeImage(text, shape, from, safe);
       patch({ image: out.image, cutout: out.cutout, model: out.model, streaming: false });
       setModel(out.model);
       setMood("done");
@@ -755,7 +816,7 @@ export default function TaizuApp() {
           .then(refreshChats).catch(() => {});
       }
     } catch (e) {
-      patch({ text: e instanceof Error ? e.message : "Couldn't make the image.", failed: true, streaming: false });
+      patch({ text: e instanceof Error ? e.message : "Couldn't make the image.", failed: true, streaming: false, model: undefined });
       setMood("failed");
     }
     setBusy(false);
@@ -818,25 +879,26 @@ export default function TaizuApp() {
   };
 
   const toggleListen = () => {
-    if (listening) { stopListen.current?.(); return; }
+    if (listening) { closeVoice(); return; }
     if (!canListen()) { setNotice("Voice typing isn't available in this browser. Try Chrome or Safari."); return; }
     if (safe) { setNotice("Voice typing is off in Safe mode, because your browser may send the audio to its own speech service."); return; }
+    stopSpeak.current?.();
     setListening(true);
-    const before = input.trim();
-    try {
-      stopListen.current = listen(
-        (heard) => onType(before ? `${before} ${heard}` : heard),
-        (error) => {
-          setListening(false);
-          stopListen.current = null;
-          if (error === "not-allowed") setNotice("Allow the microphone in your browser to use voice typing.");
-          else if (error && error !== "no-speech" && error !== "aborted") setNotice("Voice typing stopped. Please try again.");
-        },
-      );
-    } catch {
-      setListening(false);
-      setNotice("Voice typing couldn't start. Please try again.");
-    }
+    setRole("listener");
+    setMood("idle");
+    requestAnimationFrame(() => { moveZu("seat", true); placePaws(); });
+  };
+  const closeVoice = (problem?: string) => {
+    setListening(false);
+    setRole(homeRole);
+    if (problem) setNotice(problem);
+    requestAnimationFrame(() => { moveZu(spot.current, true); placePaws(); bar.current?.querySelector<HTMLElement>(".mic")?.focus({ preventScroll: true }); });
+  };
+  const voiceDone = (heard: string, now: boolean) => {
+    closeVoice();
+    onType(`${input.trim()} ${heard}`.trim());
+    // Send reads the text from the bar, so let it get there first.
+    requestAnimationFrame(() => { if (now && !busy) bar.current?.requestSubmit(); else document.getElementById("msg")?.focus(); });
   };
 
   const chooseTone = async (t: Tone) => {
@@ -873,6 +935,8 @@ export default function TaizuApp() {
       const rows = await loadMessages(id);
       const loaded = rows.map((r) => fromStored(r.id, r.role, r.content, r.model));
       for (const m of loaded) savedAs.current.set(m.id, { chat: id, row: m.id, sources: m.sources });
+      setOpening(true);
+      setTimeout(() => setOpening(false), 900);
       setMessages(loaded);
       // The chat bar follows the chat that was opened: a text chat shouldn't start painting.
       const last = [...loaded].reverse().find((m) => m.from === "taizu");
@@ -1070,6 +1134,15 @@ export default function TaizuApp() {
     setTimeout(() => setMood("idle"), 1600);
   };
 
+  // Chat, Code and Image: the new section opens inside a drop of glass.
+  const goSection = (next: "chat" | "code" | "image", from: Element) => {
+    if (next === section && !messages.length && !temp) { setMenuOpen(false); return; }
+    const change = () => { setSection(next); setRole(next === "code" ? "developer" : next === "image" ? "artist" : "host"); newChat(); };
+    if (next === section) change();
+    else lensState(() => { change(); setLight({ section: next, calm: 0 }, true); }, from);
+  };
+
+  const [modelName, host] = model.split(" on "); // Safe mode also says who runs the model
   const mode3 = safe ? "safe" : fast ? "fast" : "best";
   const chooseMode = (m: "best" | "fast" | "safe") => {
     setModeOpen(false);
@@ -1091,22 +1164,18 @@ export default function TaizuApp() {
 
   return (
     <>
-      <div className="bg" data-section={started ? section : "chat"} aria-hidden="true">
-        <i className="bg-code" />
-        <i className="bg-image" />
-      </div>
+      <div className="bg" data-section={started ? section : "chat"} aria-hidden="true" />
 
-      <section className={`landing ${logoDocked ? "gone" : ""}`} aria-hidden={started}>
+      <section className={`landing ${started ? "gone" : ""}`} aria-hidden={started}>
         <div className="hero">
-          <Logo ref={bigLogo} className="big-logo" aria-label="TAIZU" />
+          <div ref={bigLogo} className="big-logo" role="img" aria-label="TAIZU"><Logo aria-hidden="true" /></div>
           <h1 className="sr-only">TAIZU AI, the assistant by AIVIZOR</h1>
-          <p style={{ opacity: started ? 0 : 1, transition: "opacity .3s" }}>One assistant. The right AI model for every question.</p>
+          <p className="headline"><Words text="One assistant." wait={250} /> <span className="rest"><Words text="The right AI model for every question." wait={420} /></span></p>
           <button
             ref={tryBtn}
             className="btn try-btn"
             onClick={onTry}
             disabled={!authReady}
-            style={{ opacity: started ? 0 : 1, transition: "opacity .3s" }}
           >
             Try TAIZU AI
           </button>
@@ -1140,7 +1209,7 @@ export default function TaizuApp() {
 
       {shareOpen && current && (
         <div className="signin-wrap" onClick={() => setShareOpen(false)}>
-          <div className="signin share" role="dialog" aria-labelledby="share-title" onClick={(e) => e.stopPropagation()}>
+          <div className="signin share glass" role="dialog" aria-labelledby="share-title" onClick={(e) => e.stopPropagation()}>
             <h2 id="share-title">Share this chat</h2>
             {current.share_token ? (
               <>
@@ -1258,7 +1327,7 @@ export default function TaizuApp() {
       <div className={`app ${started ? "show" : ""} ${sideHidden ? "side-hidden" : ""}`} style={{ "--side-w": `${sideW}px` } as React.CSSProperties}>
         <aside className={`sidebar glass ${menuOpen ? "open" : ""}`} aria-label="Sidebar">
           <div className="top">
-            <Logo ref={logoSlot} weight={9} className={`logo-slot ${logoDocked ? "on" : ""}`} aria-hidden="true" />
+            <Logo weight={9} className={`logo-slot ${logoDocked ? "on" : ""}`} aria-hidden="true" />
             <b>TAIZU</b>
             <button className="mini side-close" onClick={() => toggleSide(true)} aria-label="Hide sidebar" title="Hide sidebar"><IconSidebar /></button>
           </div>
@@ -1285,11 +1354,11 @@ export default function TaizuApp() {
             <input placeholder="Search chats" aria-label="Search chats" value={find} onChange={(e) => setFind(e.target.value)} />
           </label>
           <div className="grow">
-            <div className="list">
-              <button className={`item ${section === "chat" ? "on-soft" : ""}`} aria-pressed={section === "chat"} onClick={() => { setSection("chat"); setRole("host"); newChat(); }}><IconChat /><span>Chat</span></button>
-              <button className={`item ${section === "code" ? "on-soft" : ""}`} aria-pressed={section === "code"} onClick={() => { setSection("code"); setRole("developer"); newChat(); }}><IconCode /><span>Code</span></button>
-              <button className={`item ${section === "image" ? "on-soft" : ""}`} aria-pressed={section === "image"} onClick={() => { setSection("image"); setRole("artist"); newChat(); }}><IconImage /><span>Image</span></button>
-            </div>
+            <Glide on={section} className="list">
+              {([["chat", "Chat", IconChat], ["code", "Code", IconCode], ["image", "Image", IconImage]] as const).map(([v, label, Icon]) => (
+                <button key={v} className="item" aria-pressed={section === v} onClick={(e) => goSection(v, e.currentTarget)}><Icon /><span>{label}</span></button>
+              ))}
+            </Glide>
             {user && (
               <>
                 <div className="lbl row">
@@ -1391,17 +1460,17 @@ export default function TaizuApp() {
           )}
 
           {modeOpen && (
-            <div className="mode-menu" role="radiogroup" aria-label="Mode">
+            <Glide on={mode3} className="mode-menu" role="radiogroup" aria-label="Mode">
               {([["best", "Best", "The strongest model for each question"], ["fast", "Fast", "Quicker, lighter models"], ["safe", "Safe mode", "Only providers that don't train on chats"]] as const).map(([v, t, d]) => (
-                <button key={v} role="radio" aria-checked={mode3 === v} className={mode3 === v ? "on" : ""} onClick={() => chooseMode(v)}><b>{t}</b><small>{d}</small></button>
+                <button key={v} role="radio" aria-checked={mode3 === v} onClick={() => chooseMode(v)}><b>{t}</b><small>{d}</small></button>
               ))}
-            </div>
+            </Glide>
           )}
           <button className={`btn model-btn ${safe ? "safe" : ""}`} aria-expanded={modeOpen} title="Choose a mode" onClick={() => { setModeOpen((o) => !o); setAccountOpen(false); }}>
             {safe ? <IconShield /> : <span className="dot" />}
             <span>
-              <small>{safe ? "Safe mode" : fast ? "Fast" : "Best"}</small>
-              <strong style={{ opacity: modelFade ? 0 : 1 }}>{model}</strong>
+              <small>{safe ? `Safe mode${host ? `, on ${host}` : ""}` : fast ? "Fast" : "Best"}</small>
+              <strong className={modelFade ? "swap" : ""}>{modelName}</strong>
             </span>
           </button>
         </aside>
@@ -1424,12 +1493,16 @@ export default function TaizuApp() {
             </button>
           )}
           {temp && messages.length > 0 && <div className="temp-pill glass" role="status"><IconGhost />Temporary chat · not saved</div>}
-          <div className="thread" ref={thread}>
+          <div className={`thread ${opening ? "opening" : ""}`} ref={thread}>
             {messages.length === 0 ? (
-              <div className="hello">
-                <h1>{temp ? "Temporary chat" : section === "image" ? "What should I paint?" : section === "code" ? "What do you want to build?" : user ? `Hi ${name.split(" ")[0]}, what can I help with?` : "What can I help with?"}</h1>
-                <div>{temp ? "This chat won't be saved or shown in your history. It's gone when you leave." : section === "image" ? "Describe a picture: what's in it, the style, the light. Pictures aren't stored on our servers; download the ones you like." : section === "code" ? "Describe an app, game or page. TAIZU writes it and you can run it right here." : "Ask anything, in any language."}</div>
-              </div>
+              <Hello
+                key={`${started}-${temp}-${section}`}
+                section={section}
+                name={user ? name.split(" ")[0] : undefined}
+                temp={temp}
+                wait={logoDocked ? 40 : 620}
+                onPick={(text) => { onType(text); document.getElementById("msg")?.focus(); }}
+              />
             ) : (
               messages.map((m) =>
                 m.from === "user" ? (
@@ -1439,17 +1512,34 @@ export default function TaizuApp() {
                   </div>
                 ) : (
                   <div key={m.id} className="msg a">
-                    {m.model && <div className="badge">{m.safe ? <IconShield /> : <span className="dot" />}{m.model}{m.safe && <em>Safe</em>}</div>}
-                    {m.prompt !== undefined && m.streaming && <div className="painting" aria-label="Making your image"><span />Painting…</div>}
+                    {(m.model || m.streaming) && (
+                      <div className={`badge ${m.model ? "" : "choosing"}`} key={m.model ?? "choosing"}>
+                        {m.safe ? <IconShield /> : <span className="dot" />}
+                        {m.model ?? (m.safe ? "Choosing a safe model" : fast ? "Choosing a fast model" : "Choosing the best model")}
+                        {m.safe && m.model && <em>Safe</em>}
+                      </div>
+                    )}
+                    {m.prompt !== undefined && m.streaming && (
+                      <div className={`painting ${m.shape ?? "square"}`} role="status" aria-label="Making your image">
+                        <i /><i /><i />
+                        <LivingLine className="painting-line" mood="paint" tone="image" mark={132} />
+                        <span className="shimmer">Painting</span>
+                      </div>
+                    )}
                     {m.image && (
-                      <figure className="gen">
+                      <figure className={`gen ${m.shape ?? "square"}`}>
                         {/* eslint-disable-next-line @next/next/no-img-element -- generated picture shown from memory */}
                         <img src={m.image} alt={m.prompt ?? "Generated image"} />
                       </figure>
                     )}
                     {m.imageGone && <div className="gen-gone">This picture isn&apos;t kept on TAIZU&apos;s servers, for your privacy. Use ↻ to make it again.</div>}
-                    {m.searching && !m.text && <div className="searching"><IconGlobe />Searching the web…</div>}
-                    {m.failed ? <div className="failed">{m.text}</div> : <SmoothAnswer key={m.id} text={linkCitations(m.text, m.sources)} live={!!m.streaming} />}
+                    {m.streaming && !m.text && m.prompt === undefined && (
+                      <div className="working" role="status">
+                        <LivingLine className="working-line" mood="think" tone={section} mark={46} weight={9} />
+                        <span className="shimmer" key={String(m.searching)}>{m.searching ? "Searching the web" : "Thinking"}</span>
+                      </div>
+                    )}
+                    {m.failed ? <div className="failed">{m.text}</div> : m.text ? <SmoothAnswer text={linkCitations(m.text, m.sources)} live={!!m.streaming} onGrow={keepEnd} /> : null}
                     {m.memoryNote && !m.streaming && (
                       <button className="mem-note" onClick={() => setSettingsOpen(true)} title="See or delete in Settings">
                         <span aria-hidden="true">✓</span> Memory updated · {m.memoryNote}
@@ -1487,9 +1577,9 @@ export default function TaizuApp() {
             )}
           </div>
           {notice && (
-            <div className="notice glass" role="status">
+            <div className={`notice glass ${leaving ? "leaving" : ""}`} role="status" key={notice}>
               {notice}
-              <button className="text-btn" onClick={() => setNotice("")}>OK</button>
+              <button className="text-btn" onClick={() => setLeaving(true)}>OK</button>
             </div>
           )}
           {awayFromEnd && (
@@ -1497,7 +1587,8 @@ export default function TaizuApp() {
               <svg viewBox="0 0 24 24" className="i" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
           )}
-          <form className={`bar glass ${files.length || reading ? "has-files" : ""} ${section === "image" ? "image-mode" : ""}`} ref={bar} onSubmit={send}>
+          {listening && <Voice ref={voiceCard} tone={section} onDone={voiceDone} onCancel={closeVoice} />}
+          <form inert={listening} className={`bar glass ${listening ? "resting" : ""} ${files.length || reading ? "has-files" : ""} ${section === "image" ? "image-mode" : ""}`} ref={bar} onSubmit={send}>
             {(files.length > 0 || reading) && (
               <div className="tray">
                 <FileChips files={files} onRemove={removeFile} />
@@ -1514,7 +1605,7 @@ export default function TaizuApp() {
                 const pics = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith("image/"));
                 if (pics.length) { e.preventDefault(); addFiles(pics); }
               }}
-              placeholder={listening ? "Listening…" : section === "image" ? "Describe it" : temp ? "Not saved…" : "Ask TAIZU"}
+              placeholder={section === "image" ? "Describe it" : temp ? "Not saved…" : "Ask TAIZU"}
               aria-label="Message TAIZU"
               autoComplete="off"
             />
@@ -1526,7 +1617,7 @@ export default function TaizuApp() {
               title={safe ? "Safe mode on" : "Safe mode"}
               onClick={toggleSafe}
             >
-              <IconShield />
+              <IconShield />{safe && <span>Safe mode</span>}
             </button>
             <button
               type="button"
@@ -1542,20 +1633,20 @@ export default function TaizuApp() {
             >
               <IconGlobe />
             </button>
-            <button type="button" className={`ic mic ${listening ? "on" : ""}`} aria-label={listening ? "Stop voice typing" : "Voice typing"} aria-pressed={listening} onClick={toggleListen}><IconMic /></button>
+            <button type="button" className="ic mic" aria-label="Voice typing" title="Speak" onClick={toggleListen}><IconMic /></button>
             {section === "image" ? (
-              <div className="seg size-seg" role="group" aria-label="Picture shape">
+              <Glide on={imgSize} className="seg size-seg" role="group" aria-label="Picture shape">
                 {([["square", "1:1", "Square"], ["portrait", "3:4", "Portrait"], ["landscape", "4:3", "Landscape"]] as const).map(([v, l, t]) => (
                   <button key={v} type="button" aria-pressed={imgSize === v} aria-label={t} title={t} onClick={() => setImgSize(v)}>{l}</button>
                 ))}
-              </div>
-            ) : (
-              <div className="seg" role="group" aria-label="Mode">
+              </Glide>
+            ) : safe ? null : (
+              <Glide on={fast} className="seg" role="group" aria-label="Mode">
                 <button type="button" aria-pressed={!fast} onClick={() => setMode(false)}>Best</button>
                 <button type="button" aria-pressed={fast} onClick={() => setMode(true)}>Fast</button>
-              </div>
+              </Glide>
             )}
-            <button type="submit" className={`ic send ${busy ? "stop" : ""}`} aria-label={busy ? "Stop" : "Send"}>{busy ? <IconStop /> : <IconSend />}</button>
+            <button type="submit" className={`ic send ${busy ? "stop" : ""}`} aria-label={busy ? "Stop" : "Send"}>{busy ? <IconStop key="stop" /> : <IconSend key="send" />}</button>
           </form>
         </section>
       </div>
@@ -1622,11 +1713,14 @@ function FileChips({ files, onRemove }: { files: Attachment[]; onRemove?: (id: s
 }
 
 // Shows an answer that is still arriving at an even pace, instead of in uneven bursts.
-function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
+function SmoothAnswer({ text, live, onGrow }: { text: string; live: boolean; onGrow: () => void }) {
   const [shown, setShown] = useState(() => (live ? 0 : text.length));
   const target = useRef(text.length);
   useEffect(() => { target.current = text.length; }, [text]);
-  const behind = shown < text.length;
+  // Once an answer has been shown to its end, a later change (an edit in the Canvas) appears at once.
+  const [whole, setWhole] = useState(!live);
+  if (!whole && !live && shown >= text.length) setWhole(true);
+  const behind = !whole && shown < text.length;
   useEffect(() => {
     if (!behind) return;
     let raf = 0;
@@ -1646,8 +1740,9 @@ function SmoothAnswer({ text, live }: { text: string; live: boolean }) {
     raf = requestAnimationFrame(step);
     return () => cancelAnimationFrame(raf);
   }, [behind]);
+  // Before the new words are painted, so the chat never shows them out of view first.
+  useLayoutEffect(() => { onGrow(); }, [shown, text, onGrow]);
   const typing = live || behind;
-  if (live && !text) return <div className="wait-dots" aria-label="TAIZU is writing"><i /><i /><i /></div>;
   return (
     <div className={typing ? "typing" : "typed"}>
       <Markdown text={behind ? text.slice(0, shown) : text} />

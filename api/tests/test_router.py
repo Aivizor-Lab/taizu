@@ -19,6 +19,8 @@ def run(gen):
 
 def setup_function():
     smart._cooldown.clear()
+    smart._strikes.clear()
+    smart._answered.clear()
 
 
 def test_safe_mode_never_uses_standard_models():
@@ -90,26 +92,64 @@ def test_silent_model_is_left_for_the_next_one(monkeypatch):
     assert not smart._ready(M[0], check_keys=False)  # the next message skips it for a while
 
 
-def test_after_a_failure_a_model_that_works_comes_next():
+def test_best_keeps_answer_quality_and_fast_takes_a_sure_model(monkeypatch):
+    models = [*M[:2], registry.Model("c", "Model C", "zai", "c", "standard", ("chat",), ("chat",)),
+              registry.Model("s", "Safe S", "cloudflare", "s", "safe", ("chat",), ("chat",), steady=True)]
+    tried = []
+
     async def fn(p, model, msgs, safe):
         tried.append(model)
         if model in ("a", "b"):
             raise ProviderError("busy")
         yield "hi"
-    models = [*M[:2], registry.Model("c", "Model C", "zai", "c", "standard", ("chat",), ()),
-              registry.Model("s", "Safe S", "cloudflare", "s", "safe", ("chat",), ("chat",), steady=True)]
-    ask = lambda: run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, models=models))
-    smart._answered.clear()
-    tried = []
-    ask()
-    assert tried == ["a", "s"]  # nothing proven yet: straight to the steady one, not through b and c
-    smart._cooldown.clear()
-    smart._answered.clear()
+
+    def ask(mode):
+        tried.clear(); smart._cooldown.clear(); smart._answered.clear()
+        run(smart.route([{"role": "user", "content": "x"}], "chat", mode, False, stream_fn=fn, models=models))
+        return list(tried)
+
+    assert ask("best") == ["a", "b", "c"]  # quick refusals: on to the next best answer
+    assert ask("fast") == ["b", "s"]  # fast: straight to the steady one
+    monkeypatch.setattr(smart, "PATIENCE", -1)
+    assert ask("best") == ["a", "s"]  # waited too long: no more trying
+
+    async def proven(p, model, msgs, safe):
+        tried.append(model)
+        if model == "a":
+            raise ProviderError("busy")
+        yield "hi"
+    tried.clear(); smart._cooldown.clear(); smart._answered.clear()
     smart._answered["c"] = smart.time.monotonic()
-    tried = []
-    ask()
-    assert tried == ["a", "c"]  # c answered recently, so it is trusted
+    run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=proven, models=models))
+    assert tried == ["a", "c"]  # c answered recently, so it is trusted before the steady one
     smart._answered.clear()
+
+
+def test_best_starts_with_the_strongest_models():
+    for cat in ("chat", "research", "code", "document"):
+        ids = [m.id for m in registry.candidates(cat, "best", False, country="PK")]
+        assert ids[:3] == ["gemini-hydrogen", "glm53-or", "gemini-flash"]
+        assert registry.candidates(cat, "best", False, country="DE")[0].id == "glm53-or"  # Gemini's free service isn't for the EU
+    assert registry.candidates("vision", "best", False, country="PK")[0].id == "gemini-hydrogen"
+    assert all(m.privacy == "safe" for m in registry.candidates("chat", "best", True, country="PK"))
+
+
+def test_silent_thinkers_get_their_own_waiting_time(monkeypatch):
+    monkeypatch.setattr(smart, "FIRST_SIGN", 0.05)
+
+    async def fn(p, model, msgs, safe):
+        await asyncio.sleep(0.2)
+        yield model
+    ask = lambda start: run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn,
+                                        models=[registry.Model("t", "T", "gemini", "t", "standard", ("chat",), (), start=start)]))
+    smart._cooldown.clear()
+    assert ask(1)[-1]["type"] == "done"
+    smart._cooldown.clear()
+    assert ask(0)[-1]["type"] == "error"
+    smart._cooldown.clear()
+    assert smart._strikes["t"] == 1 and ask(0.3)[-1]["type"] == "error"  # after a failure 0.3 s becomes 0.18 s
+    smart._cooldown.clear()
+    assert ask(1)[-1]["type"] == "done" and "t" not in smart._strikes
 
 
 def test_no_retention_is_asked_for_in_normal_mode():
@@ -124,3 +164,15 @@ def test_no_retention_is_asked_for_in_normal_mode():
     assert seen == {"a": True, "b": False}
     real = {m.id: m for m in registry.MODELS}
     assert real["glm53-or"].no_retention and any(m.steady for m in registry.MODELS)
+
+
+def test_safe_mode_says_who_runs_the_model_and_has_no_fast():
+    async def fn(p, model, msgs, safe):
+        yield "hi"
+    ev = run(smart.route([{"role": "user", "content": "x"}], "chat", "best", True, stream_fn=fn))
+    assert ev[0]["id"] == "gptoss-cf" and ev[0]["host"] == "Cloudflare"
+    ev = run(smart.route([{"role": "user", "content": "x"}], "chat", "best", False, stream_fn=fn, country="PK"))
+    assert "host" not in ev[0]
+    for cat in ("chat", "research", "code", "document", "vision"):
+        best, fast = (registry.candidates(cat, mode, True, country="PK") for mode in ("best", "fast"))
+        assert best == fast and {m.provider for m in best} <= {"cloudflare", "groq"}

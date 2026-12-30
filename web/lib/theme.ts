@@ -2,7 +2,7 @@
 export type Theme = "system" | "light" | "dark";
 export const THEME_KEY = "taizu-theme";
 const THEME_EVENT = "taizu-theme-change";
-export const THEME_BG = { light: "#f7f6f8", dark: "#0b0b0c" } as const; // same as --bg in globals.css
+export const THEME_BG = { light: "#f7f7fa", dark: "#07080c" } as const; // same as --bg in globals.css
 const LIGHT_QUERY = "(prefers-color-scheme: light)";
 
 // Runs in <head> before the first paint, so the page never flashes in the wrong colours.

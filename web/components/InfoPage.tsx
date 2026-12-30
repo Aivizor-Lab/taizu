@@ -1,5 +1,6 @@
-import Link from "next/link";
+import Link from "./LensLink";
 import { Logo } from "./Logo";
+import { QuietLight } from "./Light";
 import { ThemeSwitch } from "./Theme";
 import { CONTACT_EMAIL } from "@/lib/site";
 
@@ -8,6 +9,7 @@ export default function InfoPage({ title, sub, mark, children }: { title: string
   return (
     <>
       <div className="bg" />
+      <QuietLight />
       <div className="share-page">
         <header className="share-top">
           <Link href="/" className="share-brand" aria-label="TAIZU home"><Logo weight={9} className="share-logo" aria-hidden="true" /><b>TAIZU</b></Link>

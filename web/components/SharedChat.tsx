@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Logo } from "./Logo";
+import { QuietLight } from "./Light";
 import Markdown from "./Markdown";
 import { loadSharedChat, CONTINUE_KEY, type SharedRow } from "@/lib/supabase";
 import { parseStored } from "@/lib/files";
@@ -29,6 +30,7 @@ export default function SharedChat() {
   return (
     <>
       <div className="bg" />
+      <QuietLight />
       <div className="share-page">
       <header className="share-top">
         <Link href="/" className="share-brand" aria-label="TAIZU home"><Logo weight={9} className="share-logo" aria-hidden="true" /><b>TAIZU</b></Link>

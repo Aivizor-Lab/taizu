@@ -8,7 +8,7 @@ export type ChatEvent =
   | { type: "searching" }
   | { type: "notice"; message: string }
   | { type: "sources"; sources: { title: string; url: string }[] }
-  | { type: "model" | "switch"; model: string; id: string; safe: boolean }
+  | { type: "model" | "switch"; model: string; id: string; safe: boolean; host?: string }
   | { type: "delta"; text: string }
   | { type: "done"; model: string }
   | { type: "error"; message: string };

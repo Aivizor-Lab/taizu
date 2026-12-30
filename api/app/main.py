@@ -273,7 +273,8 @@ async def chat(body: ChatIn, request: Request, user_id: str | None = Depends(use
         raise HTTPException(413, "Please attach at most 4 images in one message.")
     history = lean.trim_history(history)
     small = category == "chat" and body.section != "code" and not body.web and lean.is_small_talk(last_text)
-    mode = "fast" if small else body.mode
+    # Safe mode is a mode of its own: Best and Fast don't apply inside it.
+    mode = "best" if body.safe else "fast" if small else body.mode
     kwargs = {"stream_fn": _fake} if config.FAKE_PROVIDERS else {}
 
     if body.web and body.safe:
