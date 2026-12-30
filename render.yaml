@@ -6,13 +6,19 @@ services:
     rootDir: api
     plan: free
     buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log
+    # No access log: it would show who asked and when. After an update, answers that are being written get 25 seconds to finish.
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT --no-access-log --no-server-header --timeout-keep-alive 30 --timeout-graceful-shutdown 25
     healthCheckPath: /health
     envVars:
       - key: APP_ENV
         value: production
       - key: ALLOWED_ORIGINS
         value: https://taizu-six.vercel.app
+      # The free server has little memory. With these it is given back right after a large upload.
+      - key: MALLOC_MMAP_THRESHOLD_
+        value: "262144"
+      - key: MALLOC_ARENA_MAX
+        value: "2"
       # Render makes this once and keeps it. Save a copy: without it, saved chats can't be opened.
       - key: ENCRYPTION_KEY
         generateValue: true

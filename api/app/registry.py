@@ -29,6 +29,7 @@ class Model:
     quick: dict = field(default_factory=dict, hash=False)  # added to the request in Fast mode, mostly to skip thinking
     usual: float = 6.0  # seconds a short answer takes, until TAIZU has measured it
     most_tokens: int = 0  # question and answer together, on free plans with a small limit per minute (0: no limit)
+    wide: bool = False  # knows many small languages, so it comes first for Saraiki, Pashto or Swahili
 
 
 def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
@@ -46,7 +47,7 @@ def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
                          tuple(m.get("best", [])), tuple(m.get("fast", [])), blocked,
                          int(m.get("first_token_seconds", 20)), int(m.get("start_seconds", 0)),
                          bool(m.get("steady")), bool(m.get("no_retention")),
-                         m.get("quick") or {}, float(m.get("usual_seconds", 6)), int(m.get("most_tokens", 0))))
+                         m.get("quick") or {}, float(m.get("usual_seconds", 6)), int(m.get("most_tokens", 0)), bool(m.get("wide"))))
     return out
 
 
@@ -54,11 +55,12 @@ MODELS = load()
 
 
 def candidates(category: str, mode: str, safe: bool, models: list[Model] | None = None,
-               country: str | None = None) -> list[Model]:
+               country: str | None = None, wide: bool = False) -> list[Model]:
     """Best or fast models for this category first, then any other model as a backup.
 
     In Safe mode only models marked 'safe' can ever be chosen, even as a fallback.
     A model with blocked regions is skipped when the user's country is there or unknown.
+    wide: the answer is in a small language, so models that know many languages come before all others.
     """
     pool = [m for m in (models or MODELS) if not safe or m.privacy == "safe"]
     pool = [m for m in pool if not m.blocked or (country and country not in m.blocked)]
@@ -67,4 +69,4 @@ def candidates(category: str, mode: str, safe: bool, models: list[Model] | None 
     first = [m for m in pool if category in (m.fast if mode == "fast" else m.best)]
     second = [m for m in pool if m not in first and category in (m.best + m.fast)]
     rest = [m for m in pool if m not in first and m not in second and category != "vision"]
-    return first + second + rest
+    return sorted(first + second + rest, key=lambda m: wide and not m.wide)

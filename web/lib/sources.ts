@@ -19,10 +19,14 @@ export function splitSources(content: string): { text: string; sources?: Source[
   }
 }
 
+// Models have habits of their own: 【1】, 【1†L3-L5】 or [1, 2] all mean the same as [1] and [2].
+const numbered = (text: string) =>
+  text.replace(/【(\d{1,2}(?:\s*,\s*\d{1,2})*)(?:†[^】]*)?】/g, "[$1]").replace(/\[(\d{1,2}(?:\s*,\s*\d{1,2})+)\](?!\()/g, (_m, all: string) => all.split(",").map((n) => `[${n.trim()}]`).join(""));
+
 // Turns [1] into a link named after the site. A number with no matching source is removed: it would point nowhere.
 export function linkCitations(text: string, sources?: Source[]): string {
   if (!sources?.length) return text;
-  return text.replace(/ ?\[(\d{1,2})\](?!\()/g, (_m, n) => {
+  return numbered(text).replace(/ ?\[(\d{1,2})\](?!\()/g, (_m, n) => {
     const s = sources[Number(n) - 1];
     return s ? ` [[${n} ${siteName(s.url)}]](${encodeURI(decodeURI_(s.url)).replace(/\(/g, "%28").replace(/\)/g, "%29")})` : "";
   });
@@ -34,7 +38,7 @@ function decodeURI_(u: string): string {
 
 // The sources an answer really used. If it named none, everything the search found.
 export function usedSources(text: string, sources: Source[]): { cited: boolean; list: Source[] } {
-  const nums = new Set(Array.from(text.matchAll(/\[(\d{1,2})\]/g), (m) => Number(m[1])));
+  const nums = new Set(Array.from(numbered(text).matchAll(/\[(\d{1,2})\]/g), (m) => Number(m[1])));
   const list = sources.filter((_s, i) => nums.has(i + 1));
   return list.length ? { cited: true, list } : { cited: false, list: sources };
 }

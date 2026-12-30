@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="robots" content="noindex">
+<title>Live preview</title>
+<!-- Runs code from an answer, inside a frame of TAIZU. next.config.ts sends this page with a "sandbox" rule:
+     it has no origin, so it can't reach TAIZU, the sign-in or anything saved in the browser. -->
+<script>
+addEventListener("message", function (e) {
+  if (parent === window || e.source !== parent || typeof e.data !== "string") return;
+  document.open();
+  document.write(e.data);
+  document.close();
+});
+if (parent !== window) parent.postMessage("taizu-ready", "*");
+</script>
+</html>

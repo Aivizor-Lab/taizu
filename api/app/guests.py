@@ -1,37 +1,56 @@
-"""Lets visitors try one message without signing in, without letting anyone drain the free quota.
+"""Lets visitors try TAIZU without signing in, without letting anyone drain the free quota.
 
 The browser remembers that it used its message. Here a visitor's address is only counted, scrambled with a random
 value that exists in memory and is lost at every restart. It is never stored or logged.
 """
 import datetime as dt
 import hashlib
+import ipaddress
 import secrets
-
-from fastapi import Request
+from collections.abc import Mapping
 
 from app import config
 
 _salt = secrets.token_bytes(16)
 _day = ""
-_seen: dict[str, int] = {}
-_total = 0
+_seen: dict[tuple[str, str], int] = {}  # (who, what) -> how often today
+_total: dict[str, int] = {}  # what -> how often today, by all visitors together
 
 
-def _address(request: Request) -> str:
+def who(headers: Mapping[str, str], client: str) -> str:
+    """The visitor's internet address, scrambled."""
     # Render sits behind Cloudflare, which sets this header itself. X-Forwarded-For can be faked by the sender.
-    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "?")
+    address = headers.get("cf-connecting-ip") or client
+    try:
+        ip = ipaddress.ip_address(address)
+        if ip.version == 6:  # one home or phone owns a whole block of these and could use a new one for every message
+            address = str(ip.ipv4_mapped or ipaddress.ip_network((ip, 64), strict=False))
+    except ValueError:
+        pass
+    return hashlib.sha256(_salt + address.encode()).hexdigest()
 
 
-def take(request: Request) -> bool:
+def _limits(what: str) -> tuple[int, int]:
+    return (config.GUEST_VOICE_PER_ADDRESS, config.GUEST_VOICE_TOTAL) if what == "voice" else (config.GUEST_PER_ADDRESS, config.GUEST_DAILY_TOTAL)
+
+
+def take(visitor: str, what: str = "chat") -> bool:
     """Several people can share one address (mobile networks, homes), so an address gets a few, not one."""
-    global _day, _total
+    global _day
     today = dt.date.today().isoformat()
     if today != _day:
-        _day, _total = today, 0
+        _day = today
         _seen.clear()
-    who = hashlib.sha256(_salt + _address(request).encode()).hexdigest()
-    if _total >= config.GUEST_DAILY_TOTAL or _seen.get(who, 0) >= config.GUEST_PER_ADDRESS:
+        _total.clear()
+    each, together = _limits(what)
+    if _total.get(what, 0) >= together or _seen.get((visitor, what), 0) >= each:
         return False
-    _seen[who] = _seen.get(who, 0) + 1
-    _total += 1
+    _seen[(visitor, what)] = _seen.get((visitor, what), 0) + 1
+    _total[what] = _total.get(what, 0) + 1
     return True
+
+
+def give_back(visitor: str, what: str = "chat") -> None:
+    """TAIZU couldn't answer, so it doesn't count. The total stays: it guards against someone causing failures on purpose."""
+    if _seen.get((visitor, what), 0) > 0:
+        _seen[(visitor, what)] -= 1

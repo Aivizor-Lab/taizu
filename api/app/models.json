@@ -1,5 +1,5 @@
 {
-  "_note": "TAIZU model registry. Edit this file to add, remove or reorder models: no code change needed. Order matters: earlier models are tried first, so in Best the model with the best answers comes first (compare Artificial Analysis scores when changing it). Fast takes the first of the models that are about as quick as the quickest: speeds are measured while TAIZU runs, and 'usual_seconds' is the starting guess for a short answer. 'quick' is what Fast adds to a request, mostly to skip thinking. 'privacy': 'safe' only for providers whose official terms say they do not train on or keep user data. Run `python -m app.check_models` after adding keys to confirm every id exists. 'blocked_regions': EEA_UK_CH means the model is skipped for users there (Gemini's free tier may not serve them). 'first_token_seconds' (optional) is how long to wait for a model to start answering about a picture, 'start_seconds' the same for text. 'effort' (optional) is how much a model thinks in Best. 'steady' marks models that are rarely busy. 'most_tokens' is the most one request may use, question and answer together, on a free plan with a limit per minute. 'no_retention' asks OpenRouter only for hosts that keep nothing.",
+  "_note": "TAIZU model registry. Edit this file to add, remove or reorder models: no code change needed. Order matters: earlier models are tried first, so in Best the model with the best answers comes first (compare Artificial Analysis scores when changing it). Fast takes the first of the models that are about as quick as the quickest: speeds are measured while TAIZU runs, and 'usual_seconds' is the starting guess for a short answer. 'quick' is what Fast adds to a request, mostly to skip thinking. 'privacy': 'safe' only for providers whose official terms say they do not train on or keep user data. Run `python -m app.check_models` after adding keys to confirm every id exists. 'blocked_regions': EEA_UK_CH means the model is skipped for users there (Gemini's free tier may not serve them). 'first_token_seconds' (optional) is how long to wait for a model to start answering about a picture, 'start_seconds' the same for text. 'effort' (optional) is how much a model thinks in Best. 'steady' marks models that are rarely busy. 'most_tokens' is the most one request may use, question and answer together, on a free plan with a limit per minute. 'no_retention' asks OpenRouter only for hosts that keep nothing. 'wide' marks models that know many small languages: they come first when the answer is in Saraiki, Pashto, Swahili and the like.",
   "models": [
     {
       "id": "gemini-hydrogen",
@@ -12,7 +12,8 @@
       "blocked_regions": "EEA_UK_CH",
       "effort": "medium",
       "start_seconds": 14,
-      "first_token_seconds": 30
+      "first_token_seconds": 30,
+      "wide": true
     },
     {
       "id": "glm53-or",
@@ -38,7 +39,8 @@
       "quick": {
         "reasoning_effort": "minimal"
       },
-      "usual_seconds": 5.0
+      "usual_seconds": 5.0,
+      "wide": true
     },
     {
       "id": "qwen38-groq",
@@ -70,7 +72,8 @@
       "quick": {
         "reasoning_effort": "minimal"
       },
-      "usual_seconds": 1.8
+      "usual_seconds": 1.8,
+      "wide": true
     },
     {
       "id": "gemma4-cf",
@@ -81,7 +84,8 @@
       "steady": true,
       "best": [],
       "fast": ["chat", "research", "document"],
-      "usual_seconds": 2.0
+      "usual_seconds": 2.0,
+      "wide": true
     },
     {
       "id": "glm-flash-zai",
@@ -155,7 +159,8 @@
       "privacy": "standard",
       "best": ["vision"],
       "fast": ["chat"],
-      "usual_seconds": 5.0
+      "usual_seconds": 5.0,
+      "wide": true
     },
     {
       "id": "llama4-scout-cf",

@@ -369,7 +369,8 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 .model-btn.safe svg.i { width: 18px; height: 18px; flex: none; }
 .badge svg.i { width: 13px; height: 13px; }
 .badge em { font-style: normal; font-size: 11px; padding: 1px 7px; border-radius: 999px; background: rgb(var(--tint) / 0.08); margin-left: 2px; }
-.msg .failed { color: var(--quiet); }
+.msg .failed { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; color: var(--quiet); }
+.msg .failed .btn { min-height: 38px; padding: 0 15px; gap: 8px; font-size: 14px; } .msg .failed svg.i { width: 15px; height: 15px; }
 
 
 /* TAIZU's answers (Markdown) */
@@ -378,8 +379,9 @@ svg.i { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-widt
 /* Urdu, Arabic and the like run from right to left; each paragraph finds its own direction, and code keeps its own. */
 .md p, .md li, .md h1, .md h2, .md h3, .md h4, .chat-open span { unicode-bidi: plaintext; text-align: start; }
 .md-code, .md code { direction: ltr; unicode-bidi: isolate; text-align: left; }
-.md:lang(ur), .msg.u:lang(ur), .ask > textarea:lang(ur) { font-family: var(--font-inter), "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Urdu Typesetting", system-ui, sans-serif; }
-.md:lang(ur), .msg.u:lang(ur) { line-height: 2.1; } .md:lang(ur) :is(h1, h2, h3, h4) { line-height: 1.9; }
+/* Urdu, Saraiki, Punjabi and Kashmiri are written in the sloping Nastaliq hand, where the device has it. */
+.md:lang(ur, skr, pnb, ks), .msg.u:lang(ur, skr, pnb, ks), .ask > textarea:lang(ur, skr, pnb, ks) { font-family: var(--font-inter), "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Urdu Typesetting", system-ui, sans-serif; }
+.md:lang(ur, skr, pnb, ks), .msg.u:lang(ur, skr, pnb, ks) { line-height: 2.1; } .md:lang(ur, skr, pnb, ks) :is(h1, h2, h3, h4) { line-height: 1.9; }
 .md > :last-child { margin-bottom: 0; }
 .md p { margin: 0 0 12px; }
 .md h1, .md h2, .md h3, .md h4 { margin: 20px 0 8px; line-height: 1.3; font-weight: 650; }
@@ -604,17 +606,23 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 }
 @keyframes voice-in { from { opacity: 0; clip-path: inset(calc(100% - 64px) 0 0 round 32px); transform: translateY(6px); } 30% { opacity: 1; } to { clip-path: inset(-70px -70px -70px -70px round 100px); transform: none; } }
 .voice-line { height: 128px; }
-.voice-text { margin: 0; padding: 0 14px; min-height: 3.2em; max-height: 9.6em; overflow: auto; text-align: center; font: 500 clamp(18px, 2.2vw, 22px)/1.45 var(--font-display), system-ui, sans-serif; letter-spacing: -0.01em; text-wrap: balance; }
-.voice-text span { color: var(--quiet); }
+.voice-text { min-height: 84px; padding: 0 14px; display: grid; align-content: center; justify-items: center; gap: 2px; text-align: center; }
+.voice-text p { margin: 0; font: 500 clamp(18px, 2.2vw, 22px)/1.45 var(--font-display), system-ui, sans-serif; letter-spacing: -0.01em; text-wrap: balance; }
+.voice-text .shimmer { font-size: inherit; }
+/* Language names, one after another. The box is high enough for the tall Nastaliq hand. */
+.voice-names { display: grid; place-items: center; height: 46px; }
+.voice-names b { grid-area: 1 / 1; font: 500 17px/2.4 var(--font-inter), system-ui, sans-serif; color: var(--quiet); white-space: nowrap; animation: voice-name 1.5s linear both; }
+.voice-names b:lang(ur, skr, pnb, ks) { font-family: "Noto Nastaliq Urdu", "Jameel Noori Nastaleeq", "Urdu Typesetting", var(--font-inter), system-ui, sans-serif; }
+@keyframes voice-name { from { opacity: 0; filter: blur(7px); transform: translateY(5px); } 18%, 80% { opacity: 1; filter: none; transform: none; } to { opacity: 0; filter: blur(7px); transform: translateY(-5px); } }
 .voice-row { display: flex; align-items: center; gap: 8px; }
 .voice-time { flex: 1; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 14px; font-variant-numeric: tabular-nums; color: var(--soft); }
 .voice-time i { width: 9px; height: 9px; border-radius: 50%; background: var(--red); animation: rec 1.5s ease-in-out infinite; }
 @keyframes rec { 50% { opacity: 0.35; transform: scale(0.8); } }
-.voice-lang { padding: 0; }
-.voice-lang select { all: unset; appearance: none; box-sizing: border-box; height: 44px; line-height: 44px; padding: 0 16px; font-size: 14px; field-sizing: content; max-width: 130px; text-align: center; text-overflow: ellipsis; cursor: pointer; }
-.voice-lang:has(select:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; }
-.voice-lang option { background: var(--bg); color: var(--ink); }
+.voice-time { transition: opacity 0.3s; } .voice-time.off { opacity: 0.35; } .voice-time.off i { animation: none; background: var(--faint); } .voice-time.last { color: var(--danger); font-weight: 600; }
 .btn.round { width: 44px; padding: 0; justify-content: center; }
+.voice .btn:disabled { opacity: 0.4; cursor: default; transform: none; }
+/* While you speak, the suggestions step back: there is no room for them beside Zu on a phone. */
+.starters { transition: opacity 0.35s, filter 0.35s; } .main:has(> .voice) .starters { opacity: 0; filter: blur(6px); pointer-events: none; visibility: hidden; transition: opacity 0.35s, filter 0.35s, visibility 0s 0.35s; }
 .send:disabled { opacity: 0.35; cursor: default; transform: none; }
 /* Back to the latest message */
 .to-end { position: absolute; right: max(18px, calc((100% - 880px) / 2)); bottom: calc(108px + var(--bar-more, 0px)); z-index: 7; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; color: var(--ink); cursor: pointer; border: 0; animation: toEndIn 0.25s ease-out; }
@@ -706,6 +714,14 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .lang-list b { font-size: 14.5px; font-weight: 500; }
 .lang-list small { flex: 1; min-width: 0; text-align: right; font-size: 13px; color: var(--quiet); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lang-list svg.i { width: 16px; height: 16px; } .lang-list b + svg.i { margin-left: auto; }
+.lang-list em, .lang-note em { flex: none; font-style: normal; font-size: 11px; font-weight: 550; padding: 1px 7px; border-radius: 999px; background: rgb(var(--tint) / 0.08); color: var(--soft); }
+.lang-list b:has(+ em) { flex: 1; }
+.lang-note { margin: 10px 12px 4px; font-size: 12.5px; line-height: 1.5; color: var(--quiet); } .lang-note em { margin-right: 4px; }
+/* Today's use */
+.today { list-style: none; margin: 2px 0 0; padding: 0; display: grid; gap: 12px; }
+.today li { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; font-size: 14px; } .today li > span + span { color: var(--quiet); font-variant-numeric: tabular-nums; }
+.today i { grid-column: 1 / -1; height: 5px; border-radius: 9px; overflow: hidden; background: rgb(var(--tint) / 0.09); }
+.today b { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, rgb(var(--blue)), rgb(var(--orange))); transform-origin: 0 50%; transition: scale 0.9s var(--soft-spring); }
 .lang-list hr { width: 100%; margin: 6px 0; border: 0; border-top: 1px solid rgb(var(--tint) / 0.1); }
 
 /* Temporary chat: small ghosts float behind the chat (components/Ghosts.tsx) */

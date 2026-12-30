@@ -1,13 +1,20 @@
 import type { Attachment } from "./files";
-import { supabase } from "./supabase";
-import { API_URL, country as userCountry } from "./api";
+import { askOnce, country as userCountry } from "./api";
 
 export type ImageSize = "square" | "portrait" | "landscape";
 
 // Clear requests to make a picture (not questions about a picture).
 const MAKE = /\b(draw|generate|create|make|paint|design|render|sketch)\b[^.?!]{0,40}\b(image|picture|photo|drawing|painting|illustration|logo|wallpaper|poster|art|artwork|icon)\b|\b(tasveer|tasweer|tasvir|image|picture|photo)\b[^.?!]{0,30}\b(bana|banao|banado|bana do|bnao|bna do)\b/i;
+// The same in the letters of other languages: a voice note comes in those.
+const MAKE_TOO = new RegExp([
+  "(?:تصویر|تصوير|فوٹو|فوٽو|لوگو|پوسٹر|خاکہ|انځور|عکس|نقاشی)[^.?!۔؟]{0,40}(?:بناؤ|بناو|بنائیں|بنا د(?:و|یں|یجیے)|بݨاؤ|بݨا (?:ݙیو|ڈیو|دیو)|بنڑاؤ|بݨا ݙے|ٺاهيو|ٺاهي ڏيو|جوړ(?:ه)? کړ|رسم کړ|بساز|بکش|طراحی کن)",
+  "(?:ارسم|صمم|أنشئ|اصنع|ولّد)[^.?!؟]{0,40}(?:صورة|شعار|رسمة|ملصق)|ارسم لي",
+  "(?:तस्वीर|चित्र|फोटो|फ़ोटो|लोगो|पोस्टर)[^.?!।]{0,40}बना(?:ओ|एं|इए|इये| दो| दें| दीजिए)", "(?:ਤਸਵੀਰ|ਫੋਟੋ|ਲੋਗੋ)[^.?!।]{0,40}ਬਣਾ(?:ਓ|ਉ| ਦਿਓ| ਦੇ)",
+  "(?:画|生成|制作|設計|设计)(?:一|个|個|张|張|幅)[^。？！]{0,30}(?:图|圖|画|畫|海报|海報|标志|標誌)|(?:絵|イラスト|画像)を(?:描|作|生成)", "нарисуй",
+  "\\b(?:(?:dibuja|crea|haz|genera)(?:me)?|dessine|crée|génère|fais|zeichne|erstelle|desenhe|crie|gere|disegna(?:mi)?|gambarkan|buat(?:kan)?)(?!\\p{L})[^.?!]{0,40}\\b(?:imagen|dibujo|image|dessin|bild|logo|poster|póster|imagem|desenho|immagine|disegno|gambar|affiche|cartel|cartaz)\\b",
+].join("|"), "iu");
 export function wantsImage(text: string): boolean {
-  return MAKE.test(text);
+  return MAKE.test(text) || MAKE_TOO.test(text);
 }
 
 // --- Changing a picture the user gave ---
@@ -102,23 +109,7 @@ export async function makeImage(prompt: string, size: ImageSize, from: Attachmen
   const cutout = from.length === 1 && from[0].cutout && wantsBackdrop(prompt) ? from[0] : undefined;
   const pictures = await Promise.all(from.map((f) => small(f.dataUrl!)));
   const country = pictures.length && !safe ? (await userCountry()) || undefined : undefined;
-  const token = (await supabase()?.auth.getSession())?.data.session?.access_token;
-  let r: Response;
-  try {
-    r = await fetch(`${API_URL}/image`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token ?? ""}` },
-      body: JSON.stringify({ prompt: prompt.slice(0, 2000), size, ...(pictures.length ? { pictures, layer: Boolean(cutout), safe, country } : {}) }),
-    });
-  } catch {
-    throw new Error("TAIZU couldn't reach the server. Check your connection and try again.");
-  }
-  if (!r.ok) {
-    let msg = "Couldn't make the image right now. Please try again in a minute.";
-    try { const d = (await r.json()).detail; if (typeof d === "string") msg = d; } catch {}
-    throw new Error(msg);
-  }
-  const out: Made = await r.json();
+  const out = await askOnce<Made>("/image", { prompt: prompt.slice(0, 2000), size, ...(pictures.length ? { pictures, layer: Boolean(cutout), safe, country } : {}) });
   return cutout ? { ...out, image: await layOver(out.image, cutout.dataUrl!), cutout } : out;
 }
 

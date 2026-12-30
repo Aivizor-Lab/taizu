@@ -61,24 +61,24 @@ def report() -> dict:
 _THING = re.compile(
     r"\b(?:petrol|diesel|gasoline|fuel|lpg|gold|silver|sona|soney|sonay|chandi|dollars?|usd|euros?|pounds?|riyals?|dirhams?|rupees?|bitcoin|btc|ethereum|crypto|"
     r"stocks?|shares?|currency|exchange|electricity|bijli|flour|atta|aata|sugar|cheeni|gasolina|essence|benzin|altın|dólar)\b|"
-    r"پٹرول|پیٹرول|ڈیزل|سونا|سونے|چاندی|ڈالر|بجلی|आटा|पेट्रोल|डीजल|सोना|सोने|डॉलर|البنزين|الذهب|الدولار|黄金|美元|汽油", re.I)
+    r"پٹرول|پیٹرول|ڈیزل|سونا|سونے|چاندی|ڈالر|بجلی|پټرول|پیټرول|ډالر|سره زر|پيٽرول|پیٽرول|ڊالر|سون جو|आटा|पेट्रोल|डीजल|सोना|सोने|डॉलर|البنزين|الذهب|الدولار|黄金|美元|汽油", re.I)
 _PRICE = re.compile(
     r"\b(?:prices?|rates?|costs?|how much|qeemat|keemat|qimat|kimat|bhao|bhaw|rait|sasta|mehnga|mehenga|mehngi|"
     r"kitn[aeiy]+ (?:ka|ki|ke|k|hai|hain|hy|h|rupay|rupees|rs|mein|me)|precios?|prix|preis|preise|preços?|prezz[oi]|fiyatı?|kaç para|harga)\b|"
-    r"قیمت|نرخ|ریٹ|بھاؤ|کتنے کا|کتنی|سعر|أسعار|कीमत|दाम|भाव|रेट|कितने का|价格|价钱|汇率|価格|цена|курс", re.I)
+    r"قیمت|نرخ|ریٹ|بھاؤ|کتنے کا|کتنی|قيمت|ريٽ|اگهه|اگھ|بیه|بيه|په څو|څومره|سعر|أسعار|कीमत|दाम|भाव|रेट|कितने का|价格|价钱|汇率|価格|цена|курс", re.I)
 _WEATHER = re.compile(
-    r"\b(?:weather|forecast|temperature|rain(?:ing)?|mausam|mosam|mousam|barish|baarish|clima|météo|wetter|meteo|hava durumu|cuaca)\b|موسم|بارش|الطقس|मौसम|बारिश|天气|天気|погода", re.I)
+    r"\b(?:weather|forecast|temperature|rain(?:ing)?|mausam|mosam|mousam|barish|baarish|clima|météo|wetter|meteo|hava durumu|cuaca)\b|موسم|بارش|باران|مینہ|مينهن|الطقس|मौसम|बारिश|天气|天気|погода", re.I)
 _DAY = re.compile(
-    r"\b(?:today|tonight|tomorrow|now|this week|weekend|aaj|aj|abhi|kal|is hafte|hoy|mañana|aujourd'hui|demain|heute|morgen|hoje|oggi|bugün|hari ini)\b|آج|کل|ابھی|اليوم|आज|कल|今天|明天|今日|сегодня", re.I)
+    r"\b(?:today|tonight|tomorrow|now|this week|weekend|aaj|aj|abhi|kal|is hafte|hoy|mañana|aujourd'hui|demain|heute|morgen|hoje|oggi|bugün|hari ini)\b|آج|کل|ابھی|اڄ|\bاج\b|ہݨ|\bنن\b|سبا|اوس|اليوم|आज|कल|今天|明天|今日|сегодня", re.I)
 _RECENT = re.compile(
     r"\b(?:news|headlines?|latest|breaking|yesterday|this (?:month|year)|current(?:ly)?|recent(?:ly)?|right now|elections?|trending|release date|"
     r"schedule|fixtures?|match(?:es)?|scores?|"
-    r"khabar|khabrain|khabren|khabrein|khabar[ae]in|taza|halaat|aaj kal|abhi ka|"
-    r"noticias|actualités|nachrichten|notícias|notizie|haberler|berita)\b|خبر|خبریں|تازہ|أخبار|समाचार|खबर|ताज़ा|新闻|ニュース|новости|\b20(?:2[6-9]|3\d)\b", re.I)
+    r"khabar|khabrain|khabren|khabrein|khabar[ae]in|khabr[ao]+n|taza|halaat|aaj kal|abhi ka|"
+    r"noticias|actualités|nachrichten|notícias|notizie|haberler|berita)\b|خبر|تازہ|تازه|تازيون|أخبار|समाचार|खबर|ताज़ा|新闻|ニュース|новости|\b20(?:2[6-9]|3\d)\b", re.I)
 _FACT = re.compile(
     r"\b(?:who (?:is|was|are(?! you)|won|owns)|when (?:is|does|will)|where (?:is|can i)|how (?:many|much|old|tall|far) (?:is|are|does|do|people)|top \d+|"
     r"best \w+(?: \w+){0,3} (?:in|for|under|of)|population of|(?:ceo|founder|president|prime minister|pm|captain) of|reviews? of|sources?|search|look up|"
-    r"ka[u]?n h(?:ai|y|ain|e)|kon h(?:ai|y|ain|e)|kab h(?:ai|y|ain|oga|ogi|e)|kahan h(?:ai|y|ain|e)|kitni abadi|search kar[oein]*|dhoondo|check kar[oein]*)\b|کون ہے|कौन है", re.I)
+    r"ka[u]?n h(?:ai|y|ain|e)|kon h(?:ai|y|ain|e)|kab h(?:ai|y|ain|oga|ogi|e)|kahan h(?:ai|y|ain|e)|kitni abadi|search kar[oein]*|dhoondo|check kar[oein]*)\b|کون ہے|کون اے|کݙاں ہے|کدوں اے|څوک د[یي]|ڪير آهي|कौन है", re.I)
 _OWN = re.compile(
     r"\b(?:write|draft|essay|letter|poem|story|translate|rewrite|summari[sz]e|proofread|paraphrase|code|function|debug|solve|calculate|"
     r"likho|likh do|likh kar|likh dein|tarjuma|theek karo|my|your|mera|meri|tum|tumhara|tumhari|aap|apka|aapka)\b", re.I)

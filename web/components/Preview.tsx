@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PREVIEW_EVENT } from "./Markdown";
 
 // Locked previews can't use real storage; give them an in-memory one so apps still work.
@@ -14,11 +14,27 @@ function withMemoryStorage(html: string): string {
   return SHIM + html;
 }
 
-// Runs code from an answer in a locked box: the page can't reach TAIZU, the user's sign-in or their data.
+const pageOf = (code: string) =>
+  withMemoryStorage(/^\s*<svg/i.test(code) ? `<!doctype html><body style="margin:0;display:grid;place-items:center;min-height:100vh">${code}</body>` : code);
+
+// Runs code from an answer in a locked box (public/run.html): the page can't reach TAIZU, the user's sign-in or their data.
 export default function Preview() {
   const [code, setCode] = useState<string | null>(null);
   const [run, setRun] = useState(0);
   const [copied, setCopied] = useState(false);
+  const box = useRef<HTMLIFrameElement>(null);
+
+  // The box says when it is ready, and then gets the code, once.
+  useEffect(() => {
+    if (code === null) return;
+    const ready = (e: MessageEvent) => {
+      if (e.source !== box.current?.contentWindow || e.data !== "taizu-ready") return;
+      window.removeEventListener("message", ready);
+      box.current?.contentWindow?.postMessage(pageOf(code), "*"); // a locked box has no address to name here
+    };
+    window.addEventListener("message", ready);
+    return () => window.removeEventListener("message", ready);
+  }, [code, run]);
 
   useEffect(() => {
     const open = (e: Event) => { setCode((e as CustomEvent<string>).detail); setRun((n) => n + 1); };
@@ -38,10 +54,8 @@ export default function Preview() {
   }, [code]);
 
   if (code === null) return null;
-  const base = /^\s*<svg/i.test(code) ? `<!doctype html><body style="margin:0;display:grid;place-items:center;min-height:100vh">${code}</body>` : code;
-  const doc = withMemoryStorage(base);
   const download = () => {
-    const url = URL.createObjectURL(new Blob([doc], { type: "text/html" }));
+    const url = URL.createObjectURL(new Blob([pageOf(code)], { type: "text/html" }));
     const a = document.createElement("a");
     a.href = url;
     a.download = "taizu-preview.html";
@@ -61,8 +75,9 @@ export default function Preview() {
       </header>
       <iframe
         key={run}
+        ref={box}
         title="Live preview"
-        srcDoc={doc}
+        src="/run.html"
         sandbox="allow-scripts allow-modals allow-forms allow-pointer-lock"
         referrerPolicy="no-referrer"
       />

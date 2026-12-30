@@ -5,30 +5,30 @@ Privacy: chat text is passed to the chosen model and streamed back. It is never 
 import asyncio
 import base64
 import json
+import time
 from collections.abc import AsyncIterator
 from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field, StringConstraints
 
-from app import config, limits
-from app import auth
-from app.auth import current_user, user_or_guest
-from app.registry import MODELS
-from app.router.categories import detect_category
-import time
-
+from app import auth, config, guests, images, keys, language, lean, limits, once, picture_plan, planner, race, search, voice
+from app.auth import User, current_user, user_or_guest
+from app.guard import Guard
 from app.providers.openai_compat import has_key
+from app.registry import MODELS
 from app.router import smart
+from app.router.categories import detect_category
 from app.router.smart import route
-from app import guests, images, keys, language, lean, picture_plan, planner, race, search
 
-app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
+app = FastAPI(title="TAIZU API", version="0.3.0", docs_url=None, redoc_url=None, openapi_url=None)
 
-app.add_middleware(
+app.add_middleware(Guard)
+app.add_middleware(  # the last one added is the first one met, so the browser can also read what the guard says
     CORSMiddleware,
     allow_origins=config.ALLOWED_ORIGINS,
     allow_methods=["GET", "POST"],
@@ -37,13 +37,14 @@ app.add_middleware(
 )
 
 
-@app.middleware("http")
-async def security_headers(request, call_next):
-    resp = await call_next(request)
-    resp.headers["X-Content-Type-Options"] = "nosniff"
-    resp.headers["Referrer-Policy"] = "no-referrer"
-    resp.headers["Cache-Control"] = "no-store"
-    return resp
+@app.exception_handler(RequestValidationError)
+async def not_understood(_request: Request, _e: RequestValidationError) -> JSONResponse:
+    """Short on purpose: the usual reply would repeat what was sent and describe every field."""
+    return JSONResponse({"detail": "TAIZU couldn't read this request. Reload the page and try again."}, 422)
+
+
+# Made in the browser for every message, picture and voice note, so a repeated request is recognised (see once.py).
+Id = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")]
 
 
 class ImageUrl(BaseModel):
@@ -52,13 +53,13 @@ class ImageUrl(BaseModel):
 
 class Part(BaseModel):
     type: Literal["text", "image_url"]
-    text: str | None = Field(default=None, max_length=200_000)
+    text: str | None = Field(default=None, max_length=260_000)
     image_url: ImageUrl | None = None
 
 
 class Msg(BaseModel):
     role: Literal["user", "assistant"]
-    content: str | list[Part] = Field(max_length=200_000)
+    content: str | list[Part] = Field(max_length=260_000)  # four files of 60,000 letters and a message
 
 
 class ChatIn(BaseModel):
@@ -75,9 +76,12 @@ class ChatIn(BaseModel):
     web_auto: bool = False  # sent by pages opened before TAIZU decided this here
     memory: list[str] = Field(default_factory=list, max_length=60)
     memory_on: bool = False
+    id: Id | None = None
+    seen: int = Field(default=0, ge=0)  # the place in the answer up to which this page has it already
+    heard: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z ()-]{1,39}$")  # the language of the voice note this message came from
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> dict:  # async: answers even when every worker thread is busy
     return {"status": "ok", "service": "taizu-api", "env": config.APP_ENV}
 
@@ -94,7 +98,8 @@ def status() -> dict:
     now = time.monotonic()
     url = config.SUPABASE_URL
     return {"encryption": keys.state(), "images": images.available(), "image_problem": images.last_problem["image"],
-            "web_search": search.available(), "web_search_problem": search.last_problem["search"], "quick_look": planner.report(), "sign_in": {
+            "web_search": search.available(), "web_search_problem": search.last_problem["search"], "quick_look": planner.report(),
+            "voice": voice.report(), "counts": limits.report(), "answers": {"at_work": once.at_work(), "last_problem": once.last_problem["answers"]}, "sign_in": {
         "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
         "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
     }, "models": [{
@@ -108,6 +113,7 @@ def status() -> dict:
 
 
 class ImageIn(BaseModel):
+    id: Id | None = None
     prompt: str = Field(min_length=1, max_length=2000)
     size: Literal["square", "portrait", "landscape"] = "square"
     # Pictures to change, already shrunk by the browser to under 512x512.
@@ -118,21 +124,51 @@ class ImageIn(BaseModel):
 
 
 @app.get("/key")
-async def my_key(user_id: str = Depends(current_user)) -> dict:
+async def my_key(user: User = Depends(current_user)) -> dict:
     """The signed-in user's own key for their saved chats. {"key": null} when encryption isn't set up."""
+    limits.expect(user)  # the page asks for this first, so today's counts are ready when the first message comes
     try:
-        return keys.user_key(user_id)
+        return keys.user_key(user.id)
     except ValueError:
         raise HTTPException(503, "Encryption isn't set up correctly.") from None
 
 
+@app.get("/usage")
+async def usage(user: User = Depends(current_user)) -> dict:
+    """How much of today the signed-in user has used: {"chat": [3, 150], …}."""
+    await limits.know(user)
+    return limits.left(user)
+
+
+NOT_COUNTED = "It didn't count towards today's limit."
+BUSY = "TAIZU is very busy right now. Please try again in a minute."
+TOO_FAST = "That's a lot in one minute. Please wait a moment."
+
+
 @app.post("/image")
-async def make_image(body: ImageIn, user_id: str = Depends(current_user)):
+async def make_image(body: ImageIn, user: User = Depends(current_user)):
     """Makes a picture. The picture is returned to the browser and not stored on the server."""
     if not images.available() and not config.FAKE_PROVIDERS:
         raise HTTPException(503, "Image making isn't set up yet.")
-    if not limits.take(user_id, False, kind="image"):
+    await limits.know(user)
+    return await once.result(user.id, body.id, lambda: _paint(body, user))
+
+
+async def _paint(body: ImageIn, user: User) -> dict:
+    if limits.too_fast(user.id):
+        raise HTTPException(429, TOO_FAST)
+    if not limits.take(user.id, "image"):
         raise HTTPException(429, f"You've made today's {config.IMAGE_DAILY_LIMIT} images. More tomorrow.")
+    try:
+        made = await _picture(body)
+    except HTTPException:
+        limits.give_back(user.id, "image")
+        raise
+    limits.settle(user, "image")
+    return made
+
+
+async def _picture(body: ImageIn) -> dict:
     if config.FAKE_PROVIDERS:
         png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         if body.pictures:
@@ -147,24 +183,67 @@ async def make_image(body: ImageIn, user_id: str = Depends(current_user)):
             plan = await asyncio.wait_for(picture_plan.plan(body.prompt, body.pictures, body.layer, body.safe, body.country), 50)
         except TimeoutError:
             plan = None
-        if not plan or plan.refusal:
-            limits.give_back(user_id, False, kind="image")
-            if plan:
-                raise HTTPException(422, plan.refusal)
-            raise HTTPException(503, "TAIZU couldn't look at your picture right now. Please try again in a minute.")
+        if not plan:
+            raise HTTPException(502, f"TAIZU couldn't look at your picture right now. Please try again in a minute. {NOT_COUNTED}")
+        if plan.refusal:
+            raise HTTPException(422, plan.refusal)
         prompt = plan.prompt
         if body.layer:
             prompt += " Empty background only. No text, no letters, no logo, no symbols, no frame, no people."
+    elif language.detect([prompt]) != "English" and (language.detect([prompt]) or not prompt.isascii()):
+        prompt = await picture_plan.in_english(prompt, body.safe, body.country)
     out = await images.make(prompt, body.size, None if body.layer else body.pictures)
     if not out:
-        limits.give_back(user_id, False, kind="image")
-        raise HTTPException(502, "Couldn't make the image right now. Please try again in a minute.")
+        raise HTTPException(502, f"Couldn't make the image right now. Please try again in a minute. {NOT_COUNTED}")
     return {"image": out[0], "model": out[1]}
 
 
-@app.get("/route-preview")
-def route_preview(text: str) -> dict:
-    return {"category": detect_category(text)}
+class VoiceIn(BaseModel):
+    id: Id | None = None
+    audio: str = Field(min_length=100, max_length=3_600_000, pattern=r"^[A-Za-z0-9+/]+={0,2}$")
+    kind: Literal["audio/webm", "audio/mp4", "audio/ogg", "audio/wav"]
+    safe: bool = False
+    country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
+    place: str = Field(default="", max_length=60, pattern=r'^[^\n"<>{}]*$')
+    before: str = Field(default="", max_length=600)  # the user's last typed message: whoever writes Urdu in Latin letters gets their words that way
+
+
+@app.post("/voice")
+async def write_down(body: VoiceIn, request: Request, user: User | None = Depends(user_or_guest)) -> dict:
+    """A voice note as text, in the language it was spoken in. The recording is not stored."""
+    if not any(voice.available().values()) and not config.FAKE_PROVIDERS:
+        raise HTTPException(503, "Voice isn't set up yet.")
+    if not voice.looks_real(body.audio) and not config.FAKE_PROVIDERS:
+        raise HTTPException(415, "This recording couldn't be read. Please try again.")
+    if user:
+        await limits.know(user)
+    visitor = _visitor(request)
+    return await once.result(user.id if user else "guest", body.id, lambda: _hear(body, user, visitor))
+
+
+async def _hear(body: VoiceIn, user: User | None, visitor: str) -> dict:
+    if limits.too_fast(user.id if user else visitor):
+        raise HTTPException(429, TOO_FAST)
+    if not (limits.take(user.id, "voice") if user else guests.take(visitor, "voice")):
+        raise HTTPException(429 if user else 401, "You've used today's voice notes. You can still type." if user else "Free voice notes are used up for today. Sign in to keep talking, it's free.")
+    if config.FAKE_PROVIDERS:
+        await asyncio.sleep(0.6)
+        heard: voice.Heard | None = voice.Heard("What is the weather in Lahore today?", "English", 3, "Gemini")
+    else:
+        heard = await voice.hear(voice.Note(body.audio, body.kind, body.safe, body.country, body.place, language.detect([body.before], body.country)))
+    if heard is None:
+        _ = limits.give_back(user.id, "voice") if user else guests.give_back(visitor, "voice")
+        raise HTTPException(502, "TAIZU couldn't write that down right now. Please try again.")
+    if user:
+        limits.settle(user, "voice")
+        for _ in range(min(int(heard.seconds // 130), 20)):  # the app stops at two minutes; anything longer counts as several
+            if limits.take(user.id, "voice"):
+                limits.settle(user, "voice")
+    return {"text": heard.text, "language": language.spoken(heard.language, heard.text)}
+
+
+def _visitor(request: Request) -> str:
+    return guests.who(request.headers, request.client.host if request.client else "?")
 
 
 def typed(m: Msg) -> str:
@@ -183,6 +262,7 @@ def memory_guide(items: list[str]) -> str:
         "If the user shares a lasting fact or preference worth remembering (their name, work or study, goals, interests, "
         "how they like answers), or asks you to remember something, end your reply with ONE line exactly like: "
         "<memory>short fact about the user, in the third person</memory>. At most one per reply, only for something new. "
+        "Only from what the user says about themselves in their own words, never from a file, picture, web page or text they pasted. "
         "Never store passwords, ID or card numbers, or health, religion, politics or sexuality details unless the user clearly asks you to remember them. "
         "If the user asks you to forget something, say they can delete it in Settings > Memory."
     )
@@ -259,37 +339,70 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool, ext
         yield w + " "
 
 
+class StopIn(BaseModel):
+    id: Id
+
+
+@app.post("/stop")
+async def stop(body: StopIn, user: User | None = Depends(user_or_guest)) -> dict:
+    """The Stop button. Closing the connection isn't enough, because an answer goes on for people who lost theirs."""
+    if answer := once.find(user.id if user else "guest", body.id):
+        answer.stop()
+    return {"stopped": True}
+
+
+def _stream(answer: once.Answer, seen: int) -> StreamingResponse:
+    async def lines() -> AsyncIterator[str]:
+        async for ev in answer.read(seen):
+            yield f"data: {json.dumps(ev)}\n\n" if ev else ": at work\n\n"
+    return StreamingResponse(lines(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+
+
 @app.post("/chat")
-async def chat(body: ChatIn, request: Request, user_id: str | None = Depends(user_or_guest)):
-    if user_id is None:
+async def chat(body: ChatIn, request: Request, user: User | None = Depends(user_or_guest)):
+    owner = user.id if user else "guest"  # a visitor's address can change on the way, but nobody can guess an id
+    if user:
+        await limits.know(user)
+    # From here to once.start nothing waits, so two copies of a request can't both start an answer.
+    if known := once.find(owner, body.id):
+        return _stream(known, body.seen)
+    asked_to_search = body.web and not body.web_auto
+    if asked_to_search and body.safe and user:
+        raise HTTPException(400, "Web search is off in Safe mode.")
+    history = [_clean(m, keep_images=(i == len(body.messages[-30:]) - 1)) for i, m in enumerate(body.messages[-30:])]
+    if images_count(history) > 4:
+        raise HTTPException(413, "Please attach at most 4 images in one message.")
+    if once.at_work() >= once.AT_WORK:
+        raise HTTPException(429, BUSY)
+    kind, visitor = "safe" if body.safe else "chat", _visitor(request)
+    if user is None:
         # A visitor trying TAIZU: one plain text message, no memory.
         if len(body.messages) != 1 or not isinstance(body.messages[0].content, str) or len(body.messages[0].content) > 4000:
             raise HTTPException(401, "Sign in to keep chatting.")
-        if not guests.take(request):
+        if not guests.take(visitor):
             raise HTTPException(401, "Free tries are used up for today. Sign in to keep chatting, it's free.")
-        body.web = body.memory_on = False
-    elif not limits.take(user_id, body.safe):
-        raise HTTPException(429, "You've reached today's limit. It resets tomorrow.")
-    asked_to_search = body.web and not body.web_auto
-    if asked_to_search and body.safe:
-        raise HTTPException(400, "Web search is off in Safe mode.")
+        asked_to_search = body.memory_on = False
+    else:
+        if once.at_work(user.id) >= limits.AT_ONCE:
+            raise HTTPException(429, "TAIZU is still writing your other answers. Please wait until one is done.")
+        if limits.too_fast(user.id):
+            raise HTTPException(429, TOO_FAST)
+        if not limits.take(user.id, kind):
+            raise HTTPException(429, "You've reached today's limit. It resets tomorrow.")
     last = body.messages[-1].content
     has_image = isinstance(last, list) and any(p.type == "image_url" for p in last)
     last_text = last if isinstance(last, str) else " ".join(p.text or "" for p in last if p.type == "text")
     category = detect_category(last_text, has_image=has_image, section=body.section)
     if category in ("image", "voice"):
-        category = "chat"  # image making and voice arrive in later steps of Phase 2
+        category = "chat"  # pictures are made by /image
     words = typed(body.messages[-1])
     small = category == "chat" and body.section != "code" and not asked_to_search and lean.is_small_talk(last_text)
     # Safe mode is a mode of its own: Best and Fast don't apply inside it.
     mode = "best" if body.safe else "fast" if small else body.mode
-    history = [_clean(m, keep_images=(i == len(body.messages[-30:]) - 1)) for i, m in enumerate(body.messages[-30:])]
-    if images_count(history) > 4:
-        raise HTTPException(413, "Please attach at most 4 images in one message.")
     history = lean.trim_history(history, lean.HISTORY_CHARS_FAST if mode == "fast" else lean.HISTORY_CHARS)
     now = datetime.now(timezone(timedelta(minutes=body.utc_offset)))
     mine = [typed(m) for m in body.messages if m.role == "user"]
-    speak = language.rule(body.language or language.detect(mine, body.country), bool(body.language))
+    tongue = body.language or language.detect(mine, body.country) or body.heard
     kwargs = {"stream_fn": _fake} if config.FAKE_PROVIDERS else {}
 
     def answer(note: str) -> AsyncIterator[dict]:
@@ -298,19 +411,17 @@ async def chat(body: ChatIn, request: Request, user_id: str | None = Depends(use
             extra += CODE_GUIDE
         if body.memory_on:
             extra += memory_guide([m[:300] for m in body.memory])
-        return route(history, category, mode, body.safe, body.tone, country=body.country, extra_system=extra + speak, **kwargs)
+        return route(history, category, mode, body.safe, body.tone, country=body.country, extra_system=extra + language.rule(tongue, bool(body.language)),
+                     wide=language.is_small(tongue), **kwargs)
 
     # The last few messages, short, so "and diesel?" is understood.
     turns = [{"role": m.role, "content": typed(m)[:1500 if m is body.messages[-1] else 400]} for m in body.messages[-4:]]
     same = "\n".join([body.place, *(t["content"] for t in turns)])  # the same question at the same point of a chat
     may_search = bool(words) and not body.safe and not small and (search.available() or config.FAKE_PROVIDERS)
-    unsearched = "" if small else search.SAFE_MODE if body.safe else search.NOT_SEARCHED if user_id else search.NOT_SEARCHED_GUEST
+    unsearched = "" if small else search.SAFE_MODE if body.safe else search.NOT_SEARCHED if user else search.NOT_SEARCHED_GUEST
 
-    async def events():
-        def send(ev: dict) -> str:
-            return f"data: {json.dumps(ev)}\n\n"
-
-        yield send({"type": "category", "category": category})
+    async def events() -> AsyncIterator[dict]:
+        yield {"type": "category", "category": category}
         note, early = unsearched, None
         try:
             if may_search and (asked_to_search or not has_image and body.section != "code" and not planner.plainly_not(words)):
@@ -326,24 +437,38 @@ async def chat(body: ChatIn, request: Request, user_id: str | None = Depends(use
                             early = None
                         query = found.query
                         results = search.cached(query)
-                        if results is None and not limits.take(user_id or limits.GUESTS, False, kind="web"):
+                        if results is None and not limits.take(owner if user else limits.GUESTS, "web"):
                             note = search.USED_UP
-                            if user_id:
-                                yield send({"type": "notice", "message": "You've used today's web searches, so this answer may be out of date. They reset tomorrow."})
+                            if user:
+                                yield {"type": "notice", "message": "You've used today's web searches, so this answer may be out of date. They reset tomorrow."}
                         elif results is None:
-                            yield send({"type": "searching"})
+                            yield {"type": "searching"}
                             results = await (_fake_search(query) if config.FAKE_PROVIDERS else search.search(query, found.when))
                             if results:
                                 search.remember(same, results)
+                                if user:
+                                    limits.settle(user, "web")
+                            else:
+                                limits.give_back(owner if user else limits.GUESTS, "web")
                 if results is not None:
-                    yield send({"type": "sources", "sources": [{"title": r["title"], "url": r["url"]} for r in results]})
+                    yield {"type": "sources", "sources": [{"title": r["title"], "url": r["url"]} for r in results]}
                     note = search.context(query, results) if results else search.NO_RESULTS
             elif asked_to_search and words:
-                yield send({"type": "notice", "message": "Web search isn't set up yet, so this answer may be out of date."})
+                yield {"type": "notice", "message": "Web search isn't set up yet, so this answer may be out of date."}
             async for ev in early.items() if early else answer(note):
-                yield send(ev)
+                yield {**ev, "message": f"{ev['message']} {NOT_COUNTED}"} if ev["type"] == "error" else ev
         finally:
             if early:
                 await early.drop()
 
-    return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})
+    def over(done: once.Answer) -> None:
+        """An answer counts once it has words, or when the user stopped it. When TAIZU couldn't answer, it doesn't."""
+        if done.said or done.stopped:
+            if user:
+                limits.settle(user, kind)
+        elif user:
+            limits.give_back(user.id, kind)
+        else:
+            guests.give_back(visitor)
+
+    return _stream(once.start(owner, body.id, visitor if user is None else user.id, events(), over), 0)
