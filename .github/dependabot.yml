@@ -1,0 +1,22 @@
+# Once a month, GitHub opens one pull request per part with newer versions of its packages. Merge it when the checks are green.
+# New versions wait a week first: a bad one is usually found and withdrawn within days.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /web
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      website: { patterns: ["*"] }
+  - package-ecosystem: pip
+    directory: /api
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      server: { patterns: ["*"] }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    cooldown: { default-days: 7 }
+    groups:
+      checks: { patterns: ["*"] }
