@@ -45,7 +45,7 @@ def test_guest_gets_plain_message_only():
     two = {"messages": [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}, {"role": "user", "content": "c"}]}
     assert TestClient(app).post("/chat", json=two).status_code == 401
     assert ask("x" * 4001).status_code == 401
-    assert '"sources"' not in ask("news", web=True).text
+    assert '"sources"' not in ask("write a poem", web=True).text  # the globe needs an account
     assert TestClient(app).post("/image", json={"prompt": "fox"}).status_code == 401
 
 
@@ -62,13 +62,13 @@ def test_guest_limits_per_address_and_total(monkeypatch):
 
 def test_answer_still_comes_when_searches_run_out(monkeypatch):
     monkeypatch.setattr(config, "WEB_DAILY_LIMIT", 0)
-    r = ask("latest news", headers=ME, web=True, web_auto=True)
+    r = ask("latest news", headers=ME)
     assert r.status_code == 200 and '"notice"' in r.text and '"done"' in r.text and '"sources"' not in r.text
 
 
 def test_repeated_search_is_free(monkeypatch):
     monkeypatch.setattr(config, "WEB_DAILY_LIMIT", 0)
-    search._remember("Latest  News", [{"title": "T", "url": "https://a.com", "content": "c"}])
+    search.remember("\nLatest  News", [{"title": "T", "url": "https://a.com", "content": "c"}])
     assert "https://a.com" in ask("latest news", headers=ME, web=True).text
 
 

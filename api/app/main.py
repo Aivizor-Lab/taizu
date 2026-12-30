@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 from collections.abc import AsyncIterator
+from datetime import datetime, timedelta, timezone
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -23,7 +24,7 @@ import time
 from app.providers.openai_compat import has_key
 from app.router import smart
 from app.router.smart import route
-from app import guests, images, keys, lean, picture_plan, search
+from app import guests, images, keys, language, lean, picture_plan, planner, race, search
 
 app = FastAPI(title="TAIZU API", version="0.2.0", docs_url=None, redoc_url=None)
 
@@ -32,6 +33,7 @@ app.add_middleware(
     allow_origins=config.ALLOWED_ORIGINS,
     allow_methods=["GET", "POST"],
     allow_headers=["Authorization", "Content-Type"],
+    max_age=7200,  # the browser asks for permission less often, which saves a round trip
 )
 
 
@@ -66,8 +68,11 @@ class ChatIn(BaseModel):
     section: Literal["chat", "code", "image"] | None = None
     tone: str | None = Field(default=None, max_length=40)
     country: str | None = Field(default=None, pattern=r"^[A-Z]{2}$")
-    web: bool = False
-    web_auto: bool = False  # TAIZU chose to search, not the user
+    place: str = Field(default="", max_length=60, pattern=r'^[^\n"<>{}]*$')  # the country's name, for searches about prices or weather
+    utc_offset: int = Field(default=0, ge=-840, le=840)  # minutes, so "today" is the user's today
+    language: str | None = Field(default=None, pattern=r'^[^\W\d_][^\n"<>{}\d]{1,39}$')  # the answer language they chose; None: the one they write in
+    web: bool = False  # the user turned web search on; without it TAIZU decides by itself
+    web_auto: bool = False  # sent by pages opened before TAIZU decided this here
     memory: list[str] = Field(default_factory=list, max_length=60)
     memory_on: bool = False
 
@@ -89,7 +94,7 @@ def status() -> dict:
     now = time.monotonic()
     url = config.SUPABASE_URL
     return {"encryption": keys.state(), "images": images.available(), "image_problem": images.last_problem["image"],
-            "web_search": search.available(), "web_search_problem": search.last_problem["search"], "sign_in": {
+            "web_search": search.available(), "web_search_problem": search.last_problem["search"], "quick_look": planner.report(), "sign_in": {
         "url_set": bool(url), "url_looks_right": url.startswith("https://") and url.endswith(".supabase.co"),
         "key_set": bool(config.SUPABASE_ANON_KEY), "last_problem": auth.last_problem["sign_in"],
     }, "models": [{
@@ -97,6 +102,8 @@ def status() -> dict:
         "key_set": has_key(m.provider),
         "paused_seconds": max(0, round(smart._cooldown.get(m.id, 0) - now)),
         "last_error": smart.last_error.get(m.id),
+        # Seconds a short answer takes, measured in the last hour. null: not used in it.
+        "seconds": {name: round(smart.usual_seconds(m, fast), 1) if (m.id, fast) in smart._speed else None for name, fast in (("best", False), ("fast", True))},
     } for m in MODELS]}
 
 
@@ -160,8 +167,9 @@ def route_preview(text: str) -> dict:
     return {"category": detect_category(text)}
 
 
-def search_words(text: str) -> str:
-    """Only what the user typed. Text from attached files must never go to the search service."""
+def typed(m: Msg) -> str:
+    """Only what was typed. Text from attached files must never go to the quick look or the search service."""
+    text = m.content if isinstance(m.content, str) else " ".join(p.text or "" for p in m.content if p.type == "text")
     for mark in ("\n\n[File: ", "\n\n[An image named "):
         text = text.split(mark, 1)[0]
     return text.strip()
@@ -173,7 +181,7 @@ def memory_guide(items: list[str]) -> str:
         "\n\nMemory is ON. What you remember about this user (they can see and delete these in Settings):\n" + known +
         "\nUse these naturally when they help; don't list them back unless asked. "
         "If the user shares a lasting fact or preference worth remembering (their name, work or study, goals, interests, "
-        "how they like answers, their language), or asks you to remember something, end your reply with ONE line exactly like: "
+        "how they like answers), or asks you to remember something, end your reply with ONE line exactly like: "
         "<memory>short fact about the user, in the third person</memory>. At most one per reply, only for something new. "
         "Never store passwords, ID or card numbers, or health, religion, politics or sexuality details unless the user clearly asks you to remember them. "
         "If the user asks you to forget something, say they can delete it in Settings > Memory."
@@ -212,7 +220,7 @@ async def _fake_search(q: str) -> list[dict]:
             {"title": "Pakistan economy: IMF review ends with staff-level agreement", "url": "https://www.bbc.com/news/two", "content": "Two."}]
 
 
-async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> AsyncIterator[str]:
+async def _fake(provider: str, model: str, messages: list[dict], safe: bool, extra: dict | None = None) -> AsyncIterator[str]:
     text = f"This is a test answer from {model}. Safe mode is {'on' if safe else 'off'}."
     last = messages[-1]["content"]
     if isinstance(last, list):
@@ -254,7 +262,7 @@ async def _fake(provider: str, model: str, messages: list[dict], safe: bool) -> 
 @app.post("/chat")
 async def chat(body: ChatIn, request: Request, user_id: str | None = Depends(user_or_guest)):
     if user_id is None:
-        # A visitor trying TAIZU: one plain text message, no search or memory.
+        # A visitor trying TAIZU: one plain text message, no memory.
         if len(body.messages) != 1 or not isinstance(body.messages[0].content, str) or len(body.messages[0].content) > 4000:
             raise HTTPException(401, "Sign in to keep chatting.")
         if not guests.take(request):
@@ -262,48 +270,80 @@ async def chat(body: ChatIn, request: Request, user_id: str | None = Depends(use
         body.web = body.memory_on = False
     elif not limits.take(user_id, body.safe):
         raise HTTPException(429, "You've reached today's limit. It resets tomorrow.")
+    asked_to_search = body.web and not body.web_auto
+    if asked_to_search and body.safe:
+        raise HTTPException(400, "Web search is off in Safe mode.")
     last = body.messages[-1].content
     has_image = isinstance(last, list) and any(p.type == "image_url" for p in last)
     last_text = last if isinstance(last, str) else " ".join(p.text or "" for p in last if p.type == "text")
     category = detect_category(last_text, has_image=has_image, section=body.section)
     if category in ("image", "voice"):
         category = "chat"  # image making and voice arrive in later steps of Phase 2
+    words = typed(body.messages[-1])
+    small = category == "chat" and body.section != "code" and not asked_to_search and lean.is_small_talk(last_text)
+    # Safe mode is a mode of its own: Best and Fast don't apply inside it.
+    mode = "best" if body.safe else "fast" if small else body.mode
     history = [_clean(m, keep_images=(i == len(body.messages[-30:]) - 1)) for i, m in enumerate(body.messages[-30:])]
     if images_count(history) > 4:
         raise HTTPException(413, "Please attach at most 4 images in one message.")
-    history = lean.trim_history(history)
-    small = category == "chat" and body.section != "code" and not body.web and lean.is_small_talk(last_text)
-    # Safe mode is a mode of its own: Best and Fast don't apply inside it.
-    mode = "best" if body.safe else "fast" if small else body.mode
+    history = lean.trim_history(history, lean.HISTORY_CHARS_FAST if mode == "fast" else lean.HISTORY_CHARS)
+    now = datetime.now(timezone(timedelta(minutes=body.utc_offset)))
+    mine = [typed(m) for m in body.messages if m.role == "user"]
+    speak = language.rule(body.language or language.detect(mine, body.country), bool(body.language))
     kwargs = {"stream_fn": _fake} if config.FAKE_PROVIDERS else {}
 
-    if body.web and body.safe:
-        raise HTTPException(400, "Web search is off in Safe mode.")
-    words = search_words(last_text)
-    ready = search.cached(words) if body.web else None
-    no_search = ""  # why there is no search; the question is still answered
-    if body.web and ready is None:
-        if not search.available() and not config.FAKE_PROVIDERS:
-            no_search = "Web search isn't set up yet, so this answer may be out of date."
-        elif not limits.take(user_id, False, kind="web"):
-            no_search = "You've used today's web searches, so this answer may be out of date. They reset tomorrow."
-
-    async def events():
-        yield f"data: {json.dumps({'type': 'category', 'category': category})}\n\n"
-        extra = ""
-        if no_search:
-            yield f"data: {json.dumps({'type': 'notice', 'message': no_search})}\n\n"
-            extra = search.NOT_SEARCHED
-        elif body.web:
-            yield f"data: {json.dumps({'type': 'searching'})}\n\n"
-            results = ready if ready is not None else await (_fake_search(words) if config.FAKE_PROVIDERS else search.search(words))
-            yield f"data: {json.dumps({'type': 'sources', 'sources': [{'title': r['title'], 'url': r['url']} for r in results]})}\n\n"
-            extra = search.context(results) if results else search.NOT_SEARCHED if body.web_auto else search.NO_RESULTS
+    def answer(note: str) -> AsyncIterator[dict]:
+        extra = search.today(now) + note
         if body.section == "code":
             extra += CODE_GUIDE
         if body.memory_on:
             extra += memory_guide([m[:300] for m in body.memory])
-        async for ev in route(history, category, mode, body.safe, body.tone, country=body.country, extra_system=extra, **kwargs):
-            yield f"data: {json.dumps(ev)}\n\n"
+        return route(history, category, mode, body.safe, body.tone, country=body.country, extra_system=extra + speak, **kwargs)
+
+    # The last few messages, short, so "and diesel?" is understood.
+    turns = [{"role": m.role, "content": typed(m)[:1500 if m is body.messages[-1] else 400]} for m in body.messages[-4:]]
+    same = "\n".join([body.place, *(t["content"] for t in turns)])  # the same question at the same point of a chat
+    may_search = bool(words) and not body.safe and not small and (search.available() or config.FAKE_PROVIDERS)
+    unsearched = "" if small else search.SAFE_MODE if body.safe else search.NOT_SEARCHED if user_id else search.NOT_SEARCHED_GUEST
+
+    async def events():
+        def send(ev: dict) -> str:
+            return f"data: {json.dumps(ev)}\n\n"
+
+        yield send({"type": "category", "category": category})
+        note, early = unsearched, None
+        try:
+            if may_search and (asked_to_search or not has_image and body.section != "code" and not planner.plainly_not(words)):
+                results = search.cached(same)
+                query = words
+                if results is None:
+                    if not asked_to_search and not planner.by_rules(words).search:
+                        early = race.Ahead(answer(unsearched))  # probably no search: the answer starts while TAIZU makes sure
+                    found = await planner.look(turns, body.place, now, asked_to_search)
+                    if found.search:
+                        if early:
+                            await early.drop()
+                            early = None
+                        query = found.query
+                        results = search.cached(query)
+                        if results is None and not limits.take(user_id or limits.GUESTS, False, kind="web"):
+                            note = search.USED_UP
+                            if user_id:
+                                yield send({"type": "notice", "message": "You've used today's web searches, so this answer may be out of date. They reset tomorrow."})
+                        elif results is None:
+                            yield send({"type": "searching"})
+                            results = await (_fake_search(query) if config.FAKE_PROVIDERS else search.search(query, found.when))
+                            if results:
+                                search.remember(same, results)
+                if results is not None:
+                    yield send({"type": "sources", "sources": [{"title": r["title"], "url": r["url"]} for r in results]})
+                    note = search.context(query, results) if results else search.NO_RESULTS
+            elif asked_to_search and words:
+                yield send({"type": "notice", "message": "Web search isn't set up yet, so this answer may be out of date."})
+            async for ev in early.items() if early else answer(note):
+                yield send(ev)
+        finally:
+            if early:
+                await early.drop()
 
     return StreamingResponse(events(), media_type="text/event-stream", headers={"X-Accel-Buffering": "no"})

@@ -4,11 +4,11 @@ import type { ZuRole } from "@/components/Zu";
 export type Category = "chat" | "code" | "research" | "image" | "music";
 
 export const PREVIEW_MODELS: Record<Category, { best: string; fast: string }> = {
-  chat: { best: "Gemini 4 Hydrogen", fast: "gpt-oss-120b" },
-  code: { best: "Gemini 4 Hydrogen", fast: "GLM-4.5-Flash" },
-  research: { best: "Gemini 4 Hydrogen + search", fast: "Gemini Flash-Lite + search" },
+  chat: { best: "Gemini 4 Hydrogen", fast: "Qwen 3.8" },
+  code: { best: "Gemini 4 Hydrogen", fast: "Qwen 3.8" },
+  research: { best: "Gemini 4 Hydrogen", fast: "Qwen 3.8" },
   image: { best: "FLUX.2 Klein", fast: "FLUX.2 Klein" },
-  music: { best: "Gemini 4 Hydrogen", fast: "gpt-oss-120b" },
+  music: { best: "Gemini 4 Hydrogen", fast: "Qwen 3.8" },
 };
 
 export const ZU_ROLE: Record<Category, ZuRole> = {

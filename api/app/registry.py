@@ -26,6 +26,9 @@ class Model:
     start: int = 0  # seconds to wait for the first word of a text answer, for models that think silently (0: the usual)
     steady: bool = False  # rarely busy: a good second choice when another model fails
     no_retention: bool = False  # OpenRouter only: always ask for hosts that keep nothing and never train
+    quick: dict = field(default_factory=dict, hash=False)  # added to the request in Fast mode, mostly to skip thinking
+    usual: float = 6.0  # seconds a short answer takes, until TAIZU has measured it
+    most_tokens: int = 0  # question and answer together, on free plans with a small limit per minute (0: no limit)
 
 
 def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
@@ -42,7 +45,8 @@ def load(path: Path = Path(__file__).with_name("models.json")) -> list[Model]:
         out.append(Model(m["id"], m["label"], m["provider"], m["model"], m["privacy"],
                          tuple(m.get("best", [])), tuple(m.get("fast", [])), blocked,
                          int(m.get("first_token_seconds", 20)), int(m.get("start_seconds", 0)),
-                         bool(m.get("steady")), bool(m.get("no_retention"))))
+                         bool(m.get("steady")), bool(m.get("no_retention")),
+                         m.get("quick") or {}, float(m.get("usual_seconds", 6)), int(m.get("most_tokens", 0))))
     return out
 
 

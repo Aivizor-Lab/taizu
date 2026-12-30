@@ -31,7 +31,12 @@ export function glassEdge(el: HTMLElement, edge = 18, bend = 46, blur = 9): () =
     setBend(svg, bend);
     el.style.setProperty("backdrop-filter", `url(#${id})`);
   };
-  const size = new ResizeObserver(() => { clearTimeout(timer); timer = window.setTimeout(make, was ? 60 : 0); });
+  const size = new ResizeObserver(() => {
+    // While its size changes it is plain frosted glass: the bend of the old size would show as a line.
+    if (was && was !== `${Math.round(el.offsetWidth)}x${Math.round(el.offsetHeight)}`) { was = " "; el.style.removeProperty("backdrop-filter"); }
+    clearTimeout(timer);
+    timer = window.setTimeout(make, was ? 60 : 0);
+  });
   size.observe(el);
   return () => { clearTimeout(timer); size.disconnect(); svg?.remove(); el.style.removeProperty("backdrop-filter"); };
 }

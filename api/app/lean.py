@@ -7,6 +7,7 @@ _SMALL = re.compile(
     r"how are you|kaise ho|kese ho|kya haal hai|taizu|zu|there|bro|bhai|dear|very much)[\s,.!?]*)+$", re.I)
 
 HISTORY_CHARS = 32_000  # about 8,000 tokens of earlier conversation
+HISTORY_CHARS_FAST = 10_000  # Fast reads less of it, and the quickest models only take short requests
 FILE_MARK = "\n\n[File: "
 
 
@@ -19,7 +20,7 @@ def _size(m: dict) -> int:
     return len(c) if isinstance(c, str) else sum(len(p.get("text") or "") for p in c)
 
 
-def trim_history(history: list[dict]) -> list[dict]:
+def trim_history(history: list[dict], chars: int = HISTORY_CHARS) -> list[dict]:
     """Keeps the newest message whole, then as much recent conversation as fits.
 
     The latest attached document always stays, so follow-up questions about it keep working.
@@ -27,7 +28,7 @@ def trim_history(history: list[dict]) -> list[dict]:
     if not history:
         return history
     keep = [history[-1]]
-    left = HISTORY_CHARS
+    left = chars
     full = file_seen = False
     file_seen = _has_file(history[-1])
     for m in reversed(history[:-1]):

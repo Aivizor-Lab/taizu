@@ -4,6 +4,7 @@ import datetime as dt
 from app import config
 
 _counts: dict[tuple, int] = {}
+GUESTS = "guests"  # visitors share one small count of web searches
 
 
 def give_back(user_id: str, safe: bool, kind: str = "chat") -> None:
@@ -16,7 +17,8 @@ def give_back(user_id: str, safe: bool, kind: str = "chat") -> None:
 def take(user_id: str, safe: bool, kind: str = "chat") -> bool:
     day = dt.date.today().isoformat()
     key = (user_id, day, safe, kind)
-    limit = config.IMAGE_DAILY_LIMIT if kind == "image" else config.WEB_DAILY_LIMIT if kind == "web" else config.SAFE_DAILY_LIMIT if safe else config.DAILY_LIMIT
+    web = config.GUEST_WEB_TOTAL if user_id == GUESTS else config.WEB_DAILY_LIMIT
+    limit = config.IMAGE_DAILY_LIMIT if kind == "image" else web if kind == "web" else config.SAFE_DAILY_LIMIT if safe else config.DAILY_LIMIT
     if _counts.get(key, 0) >= limit:
         return False
     _counts[key] = _counts.get(key, 0) + 1

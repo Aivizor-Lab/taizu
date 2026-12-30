@@ -4,6 +4,7 @@ import { memo, useState } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { siteName } from "@/lib/sources";
+import { scriptOf } from "@/lib/script";
 
 export const PREVIEW_EVENT = "taizu-preview";
 
@@ -57,8 +58,9 @@ const components: Components = {
 };
 
 function Markdown({ text }: { text: string }) {
+  const { lang, rtl } = scriptOf(text);
   return (
-    <div className="md">
+    <div className="md" lang={lang} dir={rtl ? "rtl" : undefined}>
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>{text}</ReactMarkdown>
     </div>
   );

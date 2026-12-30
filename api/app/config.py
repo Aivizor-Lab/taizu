@@ -31,6 +31,7 @@ IMAGE_DAILY_LIMIT = int(os.getenv("IMAGE_DAILY_LIMIT", "8"))
 # Visitors who haven't signed in: messages a day per internet address, and for everyone together.
 GUEST_PER_ADDRESS = int(os.getenv("GUEST_PER_ADDRESS", "5"))
 GUEST_DAILY_TOTAL = int(os.getenv("GUEST_DAILY_TOTAL", "300"))
+GUEST_WEB_TOTAL = int(os.getenv("GUEST_WEB_TOTAL", "15"))  # web searches TAIZU may do for all visitors together
 
 # For local tests only: answer with a fake model instead of calling providers.
 FAKE_PROVIDERS = os.getenv("TAIZU_FAKE_PROVIDERS") == "1"

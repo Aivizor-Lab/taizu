@@ -6,17 +6,19 @@ import {
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 import remarkGfm from "remark-gfm";
+import { scriptOf } from "./script";
 
 type Node = { type: string; value?: string; depth?: number; ordered?: boolean; url?: string; children?: Node[]; align?: (string | null)[] };
 type Style = { bold?: boolean; italics?: boolean; code?: boolean; strike?: boolean };
 
 const FONT = "Calibri";
+let rtl = false; // the document being made runs from right to left
 const HEADINGS = [HeadingLevel.HEADING_1, HeadingLevel.HEADING_2, HeadingLevel.HEADING_3, HeadingLevel.HEADING_4, HeadingLevel.HEADING_5, HeadingLevel.HEADING_6];
 
 function runs(nodes: Node[] = [], st: Style = {}): (TextRun | ExternalHyperlink)[] {
   const out: (TextRun | ExternalHyperlink)[] = [];
   for (const n of nodes) {
-    if (n.type === "text") out.push(new TextRun({ text: n.value ?? "", bold: st.bold, italics: st.italics, strike: st.strike, font: st.code ? "Consolas" : undefined }));
+    if (n.type === "text") out.push(new TextRun({ text: n.value ?? "", rightToLeft: rtl, bold: st.bold, italics: st.italics, strike: st.strike, font: st.code ? "Consolas" : undefined }));
     else if (n.type === "inlineCode") out.push(new TextRun({ text: n.value ?? "", font: "Consolas", shading: { type: ShadingType.CLEAR, fill: "F1F1F1", color: "auto" } }));
     else if (n.type === "strong") out.push(...runs(n.children, { ...st, bold: true }));
     else if (n.type === "emphasis") out.push(...runs(n.children, { ...st, italics: true }));
@@ -35,10 +37,11 @@ function blocks(nodes: Node[] = [], list?: { ordered: boolean; level: number }):
   for (const n of nodes) {
     switch (n.type) {
       case "heading":
-        out.push(new Paragraph({ heading: HEADINGS[(n.depth ?? 1) - 1], children: runs(n.children) }));
+        out.push(new Paragraph({ bidirectional: rtl, heading: HEADINGS[(n.depth ?? 1) - 1], children: runs(n.children) }));
         break;
       case "paragraph":
         out.push(new Paragraph({
+          bidirectional: rtl,
           children: runs(n.children),
           spacing: { after: 120 },
           ...(list ? (list.ordered ? { numbering: { reference: "num", level: list.level } } : { bullet: { level: list.level } }) : {}),
@@ -54,7 +57,7 @@ function blocks(nodes: Node[] = [], list?: { ordered: boolean; level: number }):
         break;
       case "blockquote":
         for (const c of n.children ?? []) {
-          if (c.type === "paragraph") out.push(new Paragraph({ children: runs(c.children, { italics: true }), indent: { left: 480 }, spacing: { after: 120 } }));
+          if (c.type === "paragraph") out.push(new Paragraph({ bidirectional: rtl, children: runs(c.children, { italics: true }), indent: { left: 480 }, spacing: { after: 120 } }));
           else out.push(...blocks([c]));
         }
         break;
@@ -71,12 +74,12 @@ function blocks(nodes: Node[] = [], list?: { ordered: boolean; level: number }):
         const rows = (n.children ?? []).map((row, ri) => new TableRow({
           tableHeader: ri === 0,
           children: (row.children ?? []).map((cell) => new TableCell({
-            children: [new Paragraph({ children: runs(cell.children, ri === 0 ? { bold: true } : {}) })],
+            children: [new Paragraph({ bidirectional: rtl, children: runs(cell.children, ri === 0 ? { bold: true } : {}) })],
             shading: ri === 0 ? { type: ShadingType.CLEAR, fill: "EEEEEE", color: "auto" } : undefined,
             margins: { top: 60, bottom: 60, left: 100, right: 100 },
           })),
         }));
-        out.push(new Table({ rows, width: { size: 100, type: WidthType.PERCENTAGE } }));
+        out.push(new Table({ visuallyRightToLeft: rtl, rows, width: { size: 100, type: WidthType.PERCENTAGE } }));
         out.push(new Paragraph({ children: [] }));
         break;
       }
@@ -88,6 +91,7 @@ function blocks(nodes: Node[] = [], list?: { ordered: boolean; level: number }):
 }
 
 export async function markdownToDocx(markdown: string): Promise<Blob> {
+  rtl = scriptOf(markdown).rtl;
   const tree = unified().use(remarkParse).use(remarkGfm).parse(markdown) as unknown as Node;
   const doc = new Document({
     styles: { default: { document: { run: { font: FONT, size: 23 } } } },

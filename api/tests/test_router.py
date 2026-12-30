@@ -109,7 +109,7 @@ def test_best_keeps_answer_quality_and_fast_takes_a_sure_model(monkeypatch):
         return list(tried)
 
     assert ask("best") == ["a", "b", "c"]  # quick refusals: on to the next best answer
-    assert ask("fast") == ["b", "s"]  # fast: straight to the steady one
+    assert ask("fast") == ["b", "c"]  # fast: a refusal costs no time either
     monkeypatch.setattr(smart, "PATIENCE", -1)
     assert ask("best") == ["a", "s"]  # waited too long: no more trying
 
