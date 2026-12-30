@@ -123,8 +123,11 @@ async def _gemini(note: Note) -> Heard:
 
 async def _cloudflare(note: Note, language: str | None = None) -> Heard:
     url = f"https://api.cloudflare.com/client/v4/accounts/{os.getenv('CLOUDFLARE_ACCOUNT_ID', '')}/ai/run/@cf/openai/whisper-large-v3-turbo"
-    body = {"audio": note.audio, "task": "transcribe", "vad_filter": True, **({"language": language} if language else {})}
-    r = await _client.post(url, headers={"Authorization": f"Bearer {os.getenv('CLOUDFLARE_API_TOKEN', '')}"}, json=body)
+    body = {"audio": note.audio, **({"language": language} if language else {})}
+    for more in ({"task": "transcribe", "vad_filter": True}, {}):  # leaves silence out, if it understands that
+        r = await _client.post(url, headers={"Authorization": f"Bearer {os.getenv('CLOUDFLARE_API_TOKEN', '')}"}, json={**body, **more})
+        if r.status_code != 400:
+            break
     data = _answer(r, "Cloudflare").get("result")
     if not isinstance(data, dict) or not isinstance(data.get("text"), str):
         raise Unheard("Cloudflare: odd reply")

@@ -116,6 +116,11 @@ def test_a_model_without_the_quick_setting_is_asked_the_plain_way(providers):
     assert ["thinkingConfig" in json.loads(r.content)["generationConfig"] for _, r in providers.sent] == [True, False, False]
 
 
+def test_cloudflare_is_asked_the_plain_way_too(providers):
+    providers.said["Cloudflare"] = [400, ("Hi", "en")]
+    assert hear(safe=True).text == "Hi" and ["vad_filter" in json.loads(r.content) for _, r in providers.sent] == [True, False]
+
+
 def test_voice_endpoint(providers, monkeypatch):
     monkeypatch.setattr(config, "GUEST_VOICE_PER_ADDRESS", 1)
     providers.said["Gemini"] = ("ہیلو", "Urdu")
