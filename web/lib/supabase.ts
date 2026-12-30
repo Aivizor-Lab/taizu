@@ -56,11 +56,11 @@ export async function loadMessages(conversationId: string): Promise<StoredMessag
   return Promise.all((data as StoredMessage[]).map(async (m) => ({ ...m, content: await unlock(u, chatScope(conversationId), m.content) })));
 }
 
-export async function createConversation(title: string, folderId: string | null = null): Promise<Conversation> {
+// The id is made here, because the title is encrypted with this chat's own key.
+export async function createConversation(title: string, folderId: string | null = null, id: string = crypto.randomUUID()): Promise<Conversation> {
   const sb = supabase();
   if (!sb) throw new Error("Not connected");
-  const plain = title.slice(0, 60) || "New chat";
-  const id = crypto.randomUUID(); // made here because the title is encrypted with this chat's own key
+  const plain = title.replace(/\s+/g, " ").trim().slice(0, 60) || "New chat";
   const { data, error } = await sb
     .from("conversations")
     .insert({ id, title: await lock(await me(sb), chatScope(id), plain), folder_id: folderId })

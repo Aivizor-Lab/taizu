@@ -20,9 +20,16 @@ export function country(): Promise<string> {
   return countryP;
 }
 
+// Its name in English, so a search for prices or weather fits where the user is.
+function placeName(code: string): string {
+  try { return (code && new Intl.DisplayNames(["en"], { type: "region" }).of(code)) || ""; } catch { return ""; }
+}
+
 // The free server sleeps when idle. Wake it early so the first message is quick.
 export function warmUp(): void {
-  if (API_URL) fetch(`${API_URL}/health`, { cache: "no-store" }).catch(() => {});
+  if (!API_URL) return;
+  fetch(`${API_URL}/health`, { cache: "no-store" }).catch(() => {});
+  country();
 }
 
 // Wait until the server answers /health (up to about 90 seconds).
@@ -40,13 +47,14 @@ async function waitForServer(onWaiting: () => void, signal?: AbortSignal): Promi
 }
 
 export async function streamChat(
-  body: { messages: { role: "user" | "assistant"; content: string | { type: "text"; text: string }[] | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }[]; mode: "best" | "fast"; safe: boolean; tone?: string; web?: boolean; web_auto?: boolean; section?: "chat" | "code" | "image"; memory?: string[]; memory_on?: boolean },
+  body: { messages: { role: "user" | "assistant"; content: string | { type: "text"; text: string }[] | ({ type: "text"; text: string } | { type: "image_url"; image_url: { url: string } })[] }[]; mode: "best" | "fast"; safe: boolean; tone?: string; language?: string; web?: boolean; section?: "chat" | "code" | "image"; memory?: string[]; memory_on?: boolean },
   onEvent: (e: ChatEvent) => void,
   onWaking: () => void = () => {},
   signal?: AbortSignal,
 ): Promise<void> {
   const token = (await supabase()?.auth.getSession())?.data.session?.access_token;
-  const payload = JSON.stringify({ ...body, country: (await country()) || undefined });
+  const code = await country();
+  const payload = JSON.stringify({ ...body, country: code || undefined, place: body.safe ? undefined : placeName(code) || undefined, utc_offset: -new Date().getTimezoneOffset() });
   const post = () => fetch(`${API_URL}/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...(token ? { Authorization: `Bearer ${token}` } : {}) },

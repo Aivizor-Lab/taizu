@@ -1,6 +1,7 @@
 // Voice typing and read-aloud, using the browser's own speech features (free).
 
 import type { Sound } from "./line";
+import { scriptOf } from "./script";
 
 type Rec = {
   lang: string; interimResults: boolean; continuous: boolean;
@@ -145,18 +146,12 @@ function plain(md: string): string {
     .trim();
 }
 
-function guessLang(text: string): string {
-  if (/[\u0600-\u06FF]/.test(text)) return "ur-PK";
-  if (/[\u0900-\u097F]/.test(text)) return "hi-IN";
-  return navigator.language || "en-US";
-}
-
 // Reads text aloud. Prefers voices that run on the device, so the text stays on it.
 export function speak(text: string, onEnd: () => void): () => void {
   const synth = window.speechSynthesis;
   synth.cancel();
   const u = new SpeechSynthesisUtterance(plain(text));
-  u.lang = guessLang(text);
+  u.lang = scriptOf(text).lang ?? (navigator.language || "en-US");
   const base = u.lang.split("-")[0];
   const voices = synth.getVoices().filter((v) => v.lang.toLowerCase().startsWith(base));
   u.voice = voices.find((v) => v.localService) ?? voices[0] ?? null;

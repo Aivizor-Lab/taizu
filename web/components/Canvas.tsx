@@ -94,7 +94,7 @@ export default function Canvas() {
         </div>
       </header>
       {editing ? (
-        <textarea className="canvas-edit" value={doc.text} onChange={(e) => change(e.target.value)} aria-label="Edit document" spellCheck />
+        <textarea className="canvas-edit" dir="auto" value={doc.text} onChange={(e) => change(e.target.value)} aria-label="Edit document" spellCheck />
       ) : (
         <div className="canvas-scroll" tabIndex={0} role="region" aria-label="Document">
           <div className="paper" ref={page}><Markdown text={doc.text} /></div>
