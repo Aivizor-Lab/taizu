@@ -28,6 +28,7 @@ _starts: dict[str, deque[float]] = {}
 _known: dict[tuple[str, str], asyncio.Task] = {}  # (user, day) -> reading today's counts from the database
 _writing: set[asyncio.Task] = set()
 _no_table_until = 0.0
+_kept_in = "memory"  # or "database", once it has answered
 last_problem: dict[str, str | None] = {"counts": None}  # for /status: status code or error type only
 _client = httpx.AsyncClient(timeout=httpx.Timeout(4, connect=2))
 
@@ -89,16 +90,16 @@ def _open() -> bool:
 
 
 async def _ask(method: str, path: str, token: str, **kw) -> object | None:
-    global _no_table_until
+    global _no_table_until, _kept_in
     try:
         r = await _client.request(method, f"{config.SUPABASE_URL}/rest/v1/{path}",
                                   headers={"apikey": config.SUPABASE_ANON_KEY, "Authorization": f"Bearer {token}"}, **kw)
         if r.status_code in (200, 201, 204):
-            last_problem["counts"] = None
+            last_problem["counts"], _kept_in = None, "database"
             return r.json() if r.content else 0
         last_problem["counts"] = f"HTTP {r.status_code}"
         if r.status_code == 404:  # migration 0006 hasn't run yet: look again later
-            _no_table_until = time.monotonic() + 600
+            _no_table_until, _kept_in = time.monotonic() + 600, "memory"
     except (httpx.HTTPError, ValueError) as e:
         last_problem["counts"] = type(e).__name__
     return None
@@ -141,5 +142,5 @@ def left(user: User) -> dict[str, list[int]]:
 
 
 def report() -> dict:
-    """For /status: where the counts are kept, and what went wrong last."""
-    return {"kept_in": "database" if _open() else "memory", "last_problem": last_problem["counts"]}
+    """For /status: where the counts are kept, as far as anyone signed in has shown since the last restart, and what went wrong last."""
+    return {"kept_in": _kept_in, "last_problem": last_problem["counts"]}

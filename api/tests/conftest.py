@@ -16,7 +16,7 @@ def empty_memory():
               smart._cooldown, smart._strikes, smart._answered, smart._speed, smart.last_error, auth._cache, auth._refused, guard._windows, once._answers, once._results,
               openai_compat._plain_only):
         d.clear()
-    limits._no_table_until = 0.0
+    limits._no_table_until, limits._kept_in = 0.0, "memory"
     voice._plain["gemini"] = False
 
 

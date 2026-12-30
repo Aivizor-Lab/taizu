@@ -81,7 +81,7 @@ class ChatIn(BaseModel):
     heard: str | None = Field(default=None, pattern=r"^[A-Za-z][A-Za-z ()-]{1,39}$")  # the language of the voice note this message came from
 
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health() -> dict:  # async: answers even when every worker thread is busy
     return {"status": "ok", "service": "taizu-api", "env": config.APP_ENV}
 
