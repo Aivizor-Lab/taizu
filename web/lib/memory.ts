@@ -13,7 +13,7 @@ const clean = (s: string) => s.trim().replace(/\s+/g, " ").slice(0, 300);
 // "Remember that…" in English or Roman Urdu/Urdu/Hindi.
 const ASKED = /\b(?:please\s+)?remember\s+(?:that|this|my|me|i|i'm)\b|\b(?:yaad|yad)\s+rakh(?:na|o|lo|en|ein|iye|iyega)?\b|یاد\s*رکھ|याद\s*रख/i;
 // Plain statements about the person: name, likes, work or study.
-const ABOUT_ME = /\bmy name is\b|\bcall me\b|\b(?:mera|mra|mery|mere)\s+na+m\b|میرا\s*نام|मेरा\s*नाम|\bi (?:really )?(?:like|love|prefer)\b|\b(?:mujhe|mjhe|mujhy|mjhy)\b.{1,60}\b(?:pasand|psnd|acha lagta|acha lgta)\b|\bi (?:work|study) (?:as|at|in|for)\b|\bi(?:'m| am) an? [\w -]{0,30}\b(?:student|engineer|developer|designer|teacher|artist|writer|manager|founder)\b/i;
+const ABOUT_ME = /\bmy name is\b|\bcall me\b|\b(?:mera|mra|mery|mere)\s+na+m\b|میرا\s*نا[مں]|می[ݙڈ]ا\s*ناں|زما\s*نوم|منهنجو\s*نالو|मेरा\s*नाम|\b(?:meda|mera)\s+naa?n\b|\bi (?:really )?(?:like|love|prefer)\b|\b(?:mujhe|mjhe|mujhy|mjhy)\b.{1,60}\b(?:pasand|psnd|acha lagta|acha lgta)\b|\bi (?:work|study) (?:as|at|in|for)\b|\bi(?:'m| am) an? [\w -]{0,30}\b(?:student|engineer|developer|designer|teacher|artist|writer|manager|founder)\b/i;
 const QUESTION = /\?|؟|^\s*(?:what|who|when|where|why|how|do|does|did|can|could|is|are|kya|kia|kaise|kon|kaun)\b/i;
 const SECRET = /\b(?:password|passcode|pin|otp|cvv|cnic|passport|iban|api key|card number|account number)\b|\d{9,}/i;
 const PRIVATE = /\b(?:health|disease|illness|diagnos\w*|depress\w*|anxiety|pregnan\w*|medicine|cancer|diabet\w*|hiv|religio\w*|muslim|christian|hindu|jew\w*|shia|sunni|vote|voting|political|party|gay|lesbian|bisexual|trans|sex\w*)\b/i;

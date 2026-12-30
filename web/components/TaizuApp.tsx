@@ -21,7 +21,9 @@ import { alreadyKnown, factFromUser, splitMemory } from "@/lib/memory";
 import Preview from "./Preview";
 import { ThemeSwitch } from "./Theme";
 import Canvas, { CANVAS_EVENT, CANVAS_SAVE_EVENT, CANVAS_SAVED_EVENT } from "./Canvas";
-import { canListen, canSpeak, speak } from "@/lib/speech";
+import { canSpeak, speak } from "@/lib/speech";
+import { canRecord } from "@/lib/voice";
+import Today from "./Today";
 import { setLight } from "@/lib/light";
 import { lensState, warmLens } from "@/lib/lens";
 import { glassEdge } from "@/lib/glass";
@@ -44,11 +46,11 @@ import { PREVIEW_MODELS, SAMPLE_REPLIES, ZU_ROLE, detectCategory, type Category 
 import {
   supabase, listConversations, loadMessages, createConversation, saveMessage, deleteConversation,
   updateMessage, listFolders, createFolder, loadSharedChat, CONTINUE_KEY, shareLinkKey, encryptOldData,
-  saveTone, loadProfileSettings, saveMemoryEnabled, listMemories, addMemory, deleteMemory, clearMemories, type Memory, deleteLastAnswer, exportMyData, deleteMyAccount, TONES, type Tone, deleteFolder, moveConversation, setSharing,
+  saveTone, loadProfileSettings, saveMemoryEnabled, listMemories, addMemory, deleteMemory, clearMemories, type Memory, deleteMessage, noRoom, exportMyData, deleteMyAccount, TONES, type Tone, deleteFolder, moveConversation, setSharing,
   type Conversation, type Folder,
 } from "@/lib/supabase";
 
-type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; memoryNote?: string; image?: string; imageGone?: boolean; prompt?: string; source?: Attachment[]; cutout?: Attachment; shape?: ImageSize };
+type Msg = { id: string; from: "user" | "taizu"; text: string; model?: string; streaming?: boolean; safe?: boolean; failed?: boolean; final?: boolean; files?: Attachment[]; sources?: Source[]; searching?: boolean; noResults?: boolean; memoryNote?: string; image?: string; imageGone?: boolean; prompt?: string; source?: Attachment[]; cutout?: Attachment; shape?: ImageSize };
 type Spot = "button" | "seat" | "corner";
 
 // A saved message: user messages may carry files.
@@ -78,6 +80,10 @@ const today = () => new Date().toDateString();
 const guestUsed = () => { try { return localStorage.getItem(GUEST_USED_KEY) === today(); } catch { return false; } };
 const SAFE_EVENT = "taizu-safe-change";
 const WAKING = "Waking up TAIZU. The first answer can take up to a minute.";
+const RESUMING = "The connection dropped. TAIZU is picking your answer up again.";
+const waiting = (n: string) => n === WAKING || n === RESUMING; // these stay until the server answers
+const NOT_SAVED = "This chat couldn't be saved. It is still shown here.";
+const NO_ROOM = "Your account has no room for more messages, so this isn't saved. Delete old chats to make room.";
 // Safe mode is remembered on this device.
 const readSafe = () => { try { return localStorage.getItem(SAFE_KEY) === "1"; } catch { return false; } };
 const subscribeSafe = (cb: () => void) => {
@@ -144,6 +150,8 @@ export default function TaizuApp() {
   const [langOpen, setLangOpen] = useState(false); // the language list in Settings
   // Where each answer on screen is saved, so Canvas edits can be saved too.
   const savedAs = useRef(new Map<string, { chat: string; row: string; sources?: Source[] }>());
+  const spoken = useRef<{ text: string; language: string } | null>(null); // the last voice note and its language, until it is sent
+  const goesOut = useRef(false); // it should be sent without another tap
   const [notice, setNotice] = useState("");
   const [opening, setOpening] = useState(false); // a saved chat is coming into focus
   const [pawsOn, setPawsOn] = useState(false);
@@ -519,7 +527,7 @@ export default function TaizuApp() {
 
   // Notices leave by themselves, or with OK.
   useEffect(() => {
-    if (!notice || notice === WAKING) return;
+    if (!notice || waiting(notice)) return;
     const t = setTimeout(() => setLeaving(true), Math.max(5000, notice.length * 65));
     return () => clearTimeout(t);
   }, [notice]);
@@ -604,7 +612,7 @@ export default function TaizuApp() {
     if (bar.current && !still()) sentFrom.current = { box: bar.current.getBoundingClientRect(), last: last?.classList.contains("msg") ? last.getBoundingClientRect().top : 0 };
     setInput("");
     setTall(false);
-    setNotice((n) => (n === WAKING ? n : ""));
+    setNotice((n) => (waiting(n) ? n : ""));
     stick.current = true;
     const sent = files;
     setFiles([]);
@@ -676,23 +684,24 @@ export default function TaizuApp() {
     setFiles((cur) => cur.filter((f) => f.id !== id));
   };
 
-  // Saves a question, with a new chat around it if it is the first. The chat's id is known at once.
-  const keepQuestion = (text: string, again: boolean, attached: Attachment[], category: string, mode: string) => {
+  // Saves a question, with a new chat around it if it is the first. The ids are made here, so a step that is tried again saves nothing twice.
+  const keepQuestion = (text: string, again: boolean, old: Msg | undefined, attached: Attachment[], category: string, mode: string) => {
     const isNew = !activeChat && !again;
     const chatId = activeChat ?? (isNew ? crypto.randomUUID() : null);
     if (!chatId) return { chatId, saved: Promise.resolve() };
-    const title = text || attached[0]?.name || "New chat";
+    const title = text || attached[0]?.name || "New chat", row = crypto.randomUUID();
     if (isNew) {
       setActiveChat(chatId);
       setChats((list) => [{ id: chatId, title: title.replace(/\s+/g, " ").slice(0, 60), updated_at: new Date().toISOString(), folder_id: folderView, share_token: null }, ...list]);
     }
     const saved = saveNext(async () => {
-      if (again) return deleteLastAnswer(chatId);
+      const replaced = old && savedAs.current.get(old.id)?.row;
+      if (again) return replaced ? deleteMessage(replaced) : undefined;
       if (isNew) await createConversation(title, folderView, chatId);
-      await saveMessage(chatId, { role: "user", content: storedContent(text, attached), category, mode });
+      await saveMessage(chatId, { role: "user", content: storedContent(text, attached), category, mode }, row);
     });
-    saved.catch(() => {
-      setNotice("This message couldn't be saved. It is still shown here.");
+    saved.catch((e) => {
+      setNotice(noRoom(e) ? NO_ROOM : "This message couldn't be saved. It is still shown here.");
       if (!isNew) return;
       setChats((list) => list.filter((c) => c.id !== chatId)); // the chat doesn't exist: the next message starts one
       setActiveChat((now) => (now === chatId ? null : now));
@@ -700,8 +709,9 @@ export default function TaizuApp() {
     return { chatId, saved };
   };
 
-  // Asks TAIZU. With again=true, the last answer is replaced (Regenerate).
+  // Asks TAIZU. With again=true, the last answer is replaced (Regenerate), or a question without an answer gets one.
   const ask = async (text: string, again: boolean, attached: Attachment[] = []) => {
+    const old = again && messages[messages.length - 1]?.from === "taizu" ? messages[messages.length - 1] : undefined;
     if (API_URL && user && section !== "code") {
       const pics = attached.filter((f) => f.kind === "image" && f.dataUrl);
       // A picture came with the message: change it, unless the user asks something about it.
@@ -722,24 +732,27 @@ export default function TaizuApp() {
     const mode = fast && !safe ? "fast" : "best"; // Safe mode has no Best or Fast inside it
     setRole(ZU_ROLE[cat]);
     setMood("thinking");
-    const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
+    const base = old ? messages.slice(0, -1) : messages;
     const userMsg: Msg = { id: newLocalId(), from: "user", text, files: attached.length ? attached : undefined };
     const turn = again ? base : [...base, userMsg];
+    const heard = spoken.current && text.includes(spoken.current.text) ? spoken.current.language : undefined;
+    spoken.current = null;
     const id = newLocalId();
     const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
     setMessages([...turn, { id, from: "taizu", text: "", streaming: true, safe }]);
 
     // Save to the user's account (never for a temporary chat).
     const saving = Boolean(user) && !temp;
-    const { chatId, saved } = saving ? keepQuestion(text, again, attached, hasImage ? "vision" : cat, mode) : { chatId: null, saved: Promise.resolve() };
+    const { chatId, saved } = saving ? keepQuestion(text, again, old, attached, hasImage ? "vision" : cat, mode) : { chatId: null, saved: Promise.resolve() };
 
     const finish = (reply: string, usedModel: string, failed = false, sources?: Source[], shownAs?: string) => {
       stopRef.current = null;
       setMood(failed ? "failed" : "done");
       if (!failed && chatId && reply) {
-        saveNext(() => saved.then(() => saveMessage(chatId, { role: "assistant", content: withSources(reply, sources), model: usedModel, category: cat, mode })))
-          .then((row) => { if (shownAs) savedAs.current.set(shownAs, { chat: chatId, row, sources }); return refreshChats(); })
-          .catch(() => setNotice("This chat couldn't be saved. It is still shown here."));
+        const row = crypto.randomUUID();
+        saveNext(() => saved.then(() => saveMessage(chatId, { role: "assistant", content: withSources(reply, sources), model: usedModel, category: cat, mode }, row)))
+          .then(() => { if (shownAs) savedAs.current.set(shownAs, { chat: chatId, row, sources }); return refreshChats(); })
+          .catch((e) => setNotice(noRoom(e) ? NO_ROOM : NOT_SAVED));
       }
       setBusy(false);
       setTimeout(() => { setMood("idle"); setRole(homeRole); }, 1800);
@@ -755,16 +768,16 @@ export default function TaizuApp() {
           ? modelContent(x.text, (x.files ?? []).map((f) => (i === usable.length - 1 ? f : { ...f, dataUrl: undefined })))
           : x.text,
       }));
-      let reply = "";
-      let used = "";
+      let reply = "", used = "", final = false;
       let found: Source[] | undefined;
       const remember = memoryOn && !temp && !guest;
       const ctrl = new AbortController();
       stopRef.current = () => ctrl.abort();
       try {
-        await streamChat({ messages: history, mode, safe, tone, language: language || undefined, web: web && !safe && !guest, section, memory: remember ? memories.map((x) => x.content) : [], memory_on: remember }, (ev) => {
-          if (ev.type !== "error") setNotice((n) => (n === WAKING ? "" : n));
+        await streamChat({ messages: history, mode, safe, tone, language: language || undefined, web: web && !safe && !guest, section, heard, memory: remember ? memories.slice(0, 60).map((x) => x.content) : [], memory_on: remember }, (ev) => {
+          setNotice((n) => (waiting(n) ? "" : n));
           if (ev.type === "searching") patch({ searching: true });
+          else if (ev.type === "again") { reply = ""; found = undefined; patch({ text: "", sources: undefined, searching: false, noResults: false }); }
           else if (ev.type === "sources") { found = ev.sources; patch({ sources: ev.sources, searching: false, noResults: web && !ev.sources.length }); }
           else if (ev.type === "notice") { patch({ searching: false }); setNotice(ev.message); }
           else if (ev.type === "category") setRole(ZU_ROLE[(ev.category in ZU_ROLE ? ev.category : "chat") as Category]);
@@ -780,11 +793,12 @@ export default function TaizuApp() {
             reply += ev.text;
             patch({ text: splitMemory(reply).text });
           } else if (ev.type === "error") {
-            patch({ text: reply || ev.message, failed: !reply, searching: false });
+            final = Boolean(ev.final);
+            patch({ text: reply || ev.message, failed: !reply, final, searching: false });
           }
-        }, () => setNotice(WAKING), ctrl.signal);
+        }, (midway) => setNotice(midway ? RESUMING : WAKING), ctrl.signal);
       } catch {
-        setNotice((n) => (n === WAKING ? "" : n));
+        setNotice((n) => (waiting(n) ? "" : n));
         if (ctrl.signal.aborted) {
           if (!reply) patch({ text: "Stopped.", failed: true });
         } else if (!reply) {
@@ -794,8 +808,10 @@ export default function TaizuApp() {
       patch({ streaming: false, searching: false });
       const mem = splitMemory(reply);
       reply = mem.text;
-      patch({ text: reply });
-      const fact = remember && reply ? mem.fact ?? factFromUser(text) : undefined;
+      if (reply) patch({ text: reply }); // otherwise the reason why there is none stays
+      // A web page or a file could contain "remember that…". With one of them in the chat, only the user's own words count.
+      const foreign = Boolean(found?.length) || usable.some((x) => x.files?.length || x.sources?.length);
+      const fact = remember && reply ? (foreign ? undefined : mem.fact) ?? factFromUser(text) : undefined;
       if (fact && !alreadyKnown(fact, memories.map((x) => x.content))) {
         addMemory(fact)
           .then((m) => { setMemories((list) => [m, ...list]); patch({ memoryNote: m.content }); })
@@ -803,7 +819,7 @@ export default function TaizuApp() {
       }
       finish(reply, used, !reply, found, id);
       if (guest && reply) { try { localStorage.setItem(GUEST_USED_KEY, today()); } catch {} }
-      else if (guest && !ctrl.signal.aborted) needAccount();
+      else if (guest && final) needAccount();
       if (reply.length > 400 && wantsDocument(text)) openCanvas({ id, from: "taizu", text: reply });
       return;
     }
@@ -840,13 +856,14 @@ export default function TaizuApp() {
     setBusy(true);
     setRole("artist");
     setMood("thinking");
-    const base = again ? messages.slice(0, messages.map((x) => x.from).lastIndexOf("taizu")) : messages;
+    const old = again && messages[messages.length - 1]?.from === "taizu" ? messages[messages.length - 1] : undefined;
+    const base = old ? messages.slice(0, -1) : messages;
     const given = followUp ? [] : from;
     const userMsg: Msg = { id: newLocalId(), from: "user", text, files: given.length ? given : undefined };
     const id = newLocalId();
     const shape = section === "image" && !from.length ? imgSize : shapeFor(text, section === "image" ? imgSize : "square");
     setMessages([...(again ? base : [...base, userMsg]), { id, from: "taizu", text: "", streaming: true, model: PREVIEW_MODELS.image.best, prompt: text, shape, source: from.length ? from : undefined }]);
-    const { chatId, saved } = temp ? { chatId: null, saved: Promise.resolve() } : keepQuestion(text, again, given, "image", "best");
+    const { chatId, saved } = temp ? { chatId: null, saved: Promise.resolve() } : keepQuestion(text, again, old, given, "image", "best");
     const patch = (p: Partial<Msg>) => setMessages((list) => list.map((x) => (x.id === id ? { ...x, ...p } : x)));
     showModel("image");
     try {
@@ -855,11 +872,12 @@ export default function TaizuApp() {
       setModel(out.model);
       setMood("done");
       if (chatId) {
-        saveNext(() => saved.then(() => saveMessage(chatId, { role: "assistant", content: `${GEN_TAG} ${text}`, model: out.model, category: "image", mode: "best" })))
-          .then(refreshChats).catch(() => {});
+        const row = crypto.randomUUID();
+        saveNext(() => saved.then(() => saveMessage(chatId, { role: "assistant", content: `${GEN_TAG} ${text}`, model: out.model, category: "image", mode: "best" }, row)))
+          .then(() => { savedAs.current.set(id, { chat: chatId, row }); return refreshChats(); }).catch(() => {});
       }
     } catch (e) {
-      patch({ text: e instanceof Error ? e.message : "Couldn't make the image.", failed: true, streaming: false, model: undefined });
+      patch({ text: e instanceof Error ? e.message : "Couldn't make the image.", failed: true, final: (e as { final?: boolean }).final, streaming: false, model: undefined });
       setMood("failed");
     }
     setBusy(false);
@@ -899,7 +917,7 @@ export default function TaizuApp() {
     if (busy) return;
     const lastUser = [...messages].reverse().find((x) => x.from === "user");
     const lastAnswer = messages[messages.length - 1];
-    if (guest) needAccount();
+    if (guest && !lastAnswer?.failed) needAccount();
     else if (lastUser && lastAnswer?.from === "taizu" && (lastAnswer.image || lastAnswer.imageGone || lastAnswer.prompt)) {
       const from = lastAnswer.source ?? lastUser.files?.filter((f) => f.kind === "image") ?? [];
       if (from.some((f) => !f.dataUrl)) setNotice("TAIZU doesn't keep your pictures. Attach it again to make a new version.");
@@ -917,14 +935,16 @@ export default function TaizuApp() {
 
   const toggleSpeak = (m: Msg) => {
     if (speaking === m.id) { stopSpeak.current?.(); return; }
+    const stop = speak(m.text, () => setSpeaking((s) => (s === m.id ? null : s)));
+    if (!stop) { setNotice("This device has no voice for this language yet."); return; }
+    stopSpeak.current = stop;
     setSpeaking(m.id);
-    stopSpeak.current = speak(m.text, () => setSpeaking((s) => (s === m.id ? null : s)));
   };
 
   const toggleListen = () => {
     if (listening) { closeVoice(); return; }
-    if (!canListen()) { setNotice("Voice typing isn't available in this browser. Try Chrome or Safari."); return; }
-    if (safe) { setNotice("Voice typing is off in Safe mode, because your browser may send the audio to its own speech service."); return; }
+    if (!API_URL || !canRecord()) { setNotice("Voice notes don't work in this browser. Try Chrome or Safari."); return; }
+    if (guest && (guestUsed() || messages.length > 0)) { needAccount(); return; }
     stopSpeak.current?.();
     setListening(true);
     setRole("listener");
@@ -937,12 +957,19 @@ export default function TaizuApp() {
     if (problem) setNotice(problem);
     requestAnimationFrame(() => { moveZu(spot.current, true); placePaws(); bar.current?.querySelector<HTMLElement>(".mic")?.focus({ preventScroll: true }); });
   };
-  const voiceDone = (heard: string, now: boolean) => {
+  const voiceDone = (heard: string, now: boolean, tongue?: string) => {
     closeVoice();
+    spoken.current = tongue ? { text: heard, language: tongue } : null;
     onType(`${input.trim()} ${heard}`.trim());
-    // Send reads the text from the bar, so let it get there first.
-    requestAnimationFrame(() => { if (now && !busy) bar.current?.requestSubmit(); else document.getElementById("msg")?.focus(); });
+    goesOut.current = now && !busy;
+    if (!goesOut.current) requestAnimationFrame(() => document.getElementById("msg")?.focus());
   };
+  // Send reads the text from the bar, so a voice note goes out once its words are there, however slow the phone is.
+  useEffect(() => {
+    if (!goesOut.current || !input) return;
+    goesOut.current = false;
+    bar.current?.requestSubmit();
+  }, [input]);
 
   const chooseLanguage = (name: string) => {
     setLangOpen(false);
@@ -1344,6 +1371,7 @@ export default function TaizuApp() {
                 <button className="text-btn danger" onClick={() => clearMemories().then(() => setMemories([])).catch(() => setNotice("Couldn't delete your memories."))}>Forget everything</button>
               )}
             </section>
+            {user && API_URL && <Today />}
             <section>
               <h3>Privacy</h3>
               <p>Your chats are never sold. In normal mode, some AI providers may use messages to improve their products. Safe mode (the shield in the chat bar) uses only providers whose terms say they don&apos;t train on them. Temporary chats are not saved. <Link href="/privacy" target="_blank">Privacy Policy</Link></p>
@@ -1597,7 +1625,12 @@ export default function TaizuApp() {
                         <span className="shimmer" key={String(m.searching)}>{m.searching ? "Searching the web" : "Thinking"}</span>
                       </div>
                     )}
-                    {m.failed ? <div className="failed">{m.text}</div> : m.text ? <SmoothAnswer text={linkCitations(m.text, m.sources)} live={!!m.streaming} onGrow={keepEnd} /> : null}
+                    {m.failed ? (
+                      <div className="failed">
+                        {m.text}
+                        {!m.final && !busy && m.id === messages[messages.length - 1]?.id && <button className="btn" onClick={regenerate}><IconRedo />Try again</button>}
+                      </div>
+                    ) : m.text ? <SmoothAnswer text={linkCitations(m.text, m.sources)} live={!!m.streaming} onGrow={keepEnd} /> : null}
                     {m.memoryNote && !m.streaming && (
                       <button className="mem-note" onClick={() => setSettingsOpen(true)} title="See or delete in Settings">
                         <span aria-hidden="true">✓</span> Memory updated · {m.memoryNote}
@@ -1633,6 +1666,9 @@ export default function TaizuApp() {
                 ),
               )
             )}
+            {!busy && !guest && messages[messages.length - 1]?.from === "user" && (
+              <div className="msg a"><div className="failed">This message has no answer yet.<button className="btn" onClick={regenerate}><IconRedo />Answer it</button></div></div>
+            )}
           </div>
           {notice && (
             <div className={`notice glass ${leaving ? "leaving" : ""}`} role="status" key={notice}>
@@ -1645,7 +1681,7 @@ export default function TaizuApp() {
               <svg viewBox="0 0 24 24" className="i" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" /></svg>
             </button>
           )}
-          {listening && <Voice ref={voiceCard} tone={section} onDone={voiceDone} onCancel={closeVoice} />}
+          {listening && <Voice ref={voiceCard} tone={section} safe={safe} before={input.trim() || (messages.filter((m) => m.from === "user").pop()?.text ?? "")} onDone={voiceDone} onCancel={closeVoice} />}
           <form inert={listening} className={`bar glass ${tall ? "tall" : ""} ${listening ? "resting" : ""} ${files.length || reading ? "has-files" : ""} ${section === "image" ? "image-mode" : ""}`} ref={bar} onSubmit={send}>
             {(files.length > 0 || reading) && (
               <div className="tray">
@@ -1696,7 +1732,7 @@ export default function TaizuApp() {
             >
               <IconGlobe />
             </button>
-            <button type="button" className="ic mic" aria-label="Voice typing" title="Speak" onClick={toggleListen}><IconMic /></button>
+            <button type="button" className="ic mic" aria-label="Voice note" title="Speak in any language" onClick={toggleListen}><IconMic /></button>
             {section === "image" ? (
               <Glide on={imgSize} className="seg size-seg" role="group" aria-label="Picture shape">
                 {([["square", "1:1", "Square"], ["portrait", "3:4", "Portrait"], ["landscape", "4:3", "Landscape"]] as const).map(([v, l, t]) => (
@@ -1782,6 +1818,7 @@ function SmoothAnswer({ text, live, onGrow }: { text: string; live: boolean; onG
   const [shown, setShown] = useState(() => (live ? 0 : text.length));
   const target = useRef(text.length);
   useEffect(() => { target.current = text.length; }, [text]);
+  if (live && shown > text.length) setShown(text.length); // the answer started over
   // Once an answer has been shown to its end, a later change (an edit in the Canvas) appears at once.
   const [whole, setWhole] = useState(!live);
   if (!whole && !live && shown >= text.length) setWhole(true);

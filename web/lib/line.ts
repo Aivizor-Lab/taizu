@@ -64,11 +64,14 @@ const BANDS = 32;
 const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const css = (c: RGB, a: number) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
 
+export type LineOptions = { mark: number; weight: number; mood: LineMood; tone: LineTone; sound: () => Sound };
+
 /**
  * Runs the line on a canvas until the returned function is called. It rests while it can't be seen.
  * mark: how wide the glasses are, in pixels. weight: how thick the line is, in the units of the mark.
+ * A new mood in `o` takes over from wherever the line is: the wave of a voice closes into the glasses again.
  */
-export function runLine(canvas: HTMLCanvasElement, o: { mark: number; weight: number; mood: LineMood; tone: LineTone; sound: () => Sound }): () => void {
+export function runLine(canvas: HTMLCanvasElement, o: LineOptions): () => void {
   const ctx = canvas.getContext("2d")!;
   const shape = markShape(o.mark < 90 ? 96 : 192), { n } = shape, k = o.mark / 160, small = o.mark < 90;
   const off = new Float32Array(n), speed = new Float32Array(n), px = new Float32Array(n), py = new Float32Array(n), amp = new Float32Array(BANDS);
@@ -95,6 +98,7 @@ export function runLine(canvas: HTMLCanvasElement, o: { mark: number; weight: nu
         amp[i] = mix(amp[i], b, 1 - Math.exp(-dt * (b > amp[i] ? 24 : 8)));
       }
     } else {
+      loud = mix(loud, 0, 1 - Math.exp(-dt * 7));
       light = mix(light, 1, 1 - Math.exp(-dt * 6));
       head = (head + 0.62 * dt) % 1;
       const push = o.mood === "paint" ? 150 : 74;

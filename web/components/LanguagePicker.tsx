@@ -19,7 +19,7 @@ export default function LanguagePicker({ value, onPick }: { value: string; onPic
 
   const row = (l: Language) => (
     <button type="button" key={l.name} role="radio" aria-checked={value === l.name} onClick={() => onPick(l.name)}>
-      <b>{l.name}</b>{l.own && l.own !== l.name && <small lang="und" dir="auto">{l.own}</small>}{value === l.name && <IconCheck />}
+      <b>{l.name}</b>{l.own && l.own !== l.name && <small lang="und" dir="auto">{l.own}</small>}{l.early && <em>Early</em>}{value === l.name && <IconCheck />}
     </button>
   );
   return (
@@ -38,6 +38,7 @@ export default function LanguagePicker({ value, onPick }: { value: string; onPic
         )}
         {rest.map(row)}
         {q && !rest.length && <p className="empty">No language matches.</p>}
+        {(!q || rest.some((l) => l.early)) && <p className="lang-note"><em>Early</em> TAIZU understands these languages, but still makes more mistakes in them.</p>}
       </div>
     </div>
   );

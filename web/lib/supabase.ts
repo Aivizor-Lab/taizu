@@ -56,6 +56,11 @@ export async function loadMessages(conversationId: string): Promise<StoredMessag
   return Promise.all((data as StoredMessage[]).map(async (m) => ({ ...m, content: await unlock(u, chatScope(conversationId), m.content) })));
 }
 
+// A row with its own id may be sent twice, when the reply to the first try got lost. The second try finds it saved.
+const saved = (e: { code?: string } | null) => e?.code === "23505";
+/** The database has no room for more of this person's rows (supabase/migrations/0006). */
+export const noRoom = (e: unknown) => (e as { code?: string } | null)?.code === "P0001";
+
 // The id is made here, because the title is encrypted with this chat's own key.
 export async function createConversation(title: string, folderId: string | null = null, id: string = crypto.randomUUID()): Promise<Conversation> {
   const sb = supabase();
@@ -66,20 +71,20 @@ export async function createConversation(title: string, folderId: string | null 
     .insert({ id, title: await lock(await me(sb), chatScope(id), plain), folder_id: folderId })
     .select("id, title, updated_at, folder_id, share_token")
     .single();
-  if (error) throw error;
-  return { ...data, title: plain };
+  if (error && !saved(error)) throw error;
+  return { ...(data ?? { id, updated_at: new Date().toISOString(), folder_id: folderId, share_token: null }), title: plain };
 }
 
 export async function saveMessage(
   conversationId: string,
   m: { role: "user" | "assistant"; content: string; model?: string; category?: string; mode?: string },
+  id: string = crypto.randomUUID(),
 ): Promise<string> {
   const sb = supabase();
   if (!sb) throw new Error("Not connected");
-  const id = crypto.randomUUID();
   const content = await lock(await me(sb), chatScope(conversationId), m.content);
   const { error } = await sb.from("messages").insert({ id, conversation_id: conversationId, ...m, content });
-  if (error) throw error;
+  if (error && !saved(error)) throw error;
   return id;
 }
 
@@ -189,13 +194,12 @@ export async function saveTone(userId: string, tone: Tone): Promise<void> {
   if (error) throw error;
 }
 
-// Removes the newest TAIZU answer in a chat (used by Regenerate).
-export async function deleteLastAnswer(conversationId: string): Promise<void> {
+// Removes an answer that is being replaced (used by Regenerate).
+export async function deleteMessage(id: string): Promise<void> {
   const sb = supabase();
   if (!sb) return;
-  const { data } = await sb.from("messages").select("id").eq("conversation_id", conversationId)
-    .eq("role", "assistant").order("created_at", { ascending: false }).limit(1);
-  if (data?.[0]) await sb.from("messages").delete().eq("id", data[0].id);
+  const { error } = await sb.from("messages").delete().eq("id", id);
+  if (error) throw error;
 }
 
 // Deletes the account and everything saved in it. Can't be undone.
@@ -287,7 +291,7 @@ export async function saveMemoryEnabled(userId: string, on: boolean): Promise<vo
 export async function listMemories(): Promise<Memory[]> {
   const sb = supabase();
   if (!sb) return [];
-  const { data, error } = await sb.from("memories").select("id, content, created_at").order("created_at", { ascending: false }).limit(60);
+  const { data, error } = await sb.from("memories").select("id, content, created_at").order("created_at", { ascending: false }).limit(200);
   if (error) throw error;
   if (!data?.length) return [];
   const u = await me(sb);

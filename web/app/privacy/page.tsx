@@ -26,8 +26,9 @@ export default function Privacy() {
         <li><b>Your account:</b> your name, email address and profile picture, from Google when you sign in. We never see your Google password.</li>
         <li><b>Your chats:</b> your messages, TAIZU&apos;s answers, folders, and which model answered. If you attach a PDF or text file, its text is saved with the message.</li>
         <li><b>Your memories and settings:</b> what TAIZU remembers about you, your tone, the answer language you chose, and whether memory is on.</li>
+        <li><b>Your daily counts:</b> how many messages, pictures, voice notes and web searches you used, for the last seven days. Only the numbers, not what they were about.</li>
       </ul>
-      <p>We do not store pictures you attach or pictures TAIZU makes. Only their name or description stays in the chat.</p>
+      <p>We do not store pictures you attach, pictures TAIZU makes, or recordings of your voice. Only a picture&apos;s name or description, and the words of a voice note you send, stay in the chat.</p>
       <p>On your device, your browser keeps you signed in and remembers small choices such as light or dark mode, the answer language, Safe mode and the sidebar width.</p>
 
       <h2>Who sees your messages</h2>
@@ -35,15 +36,16 @@ export default function Privacy() {
       <h3>Normal mode</h3>
       <p>Your message may go to any of these: Google (Gemini API), OpenRouter and the model hosts it uses, Z.ai, Groq, or Cloudflare. Best mode asks the model with the strongest answers first, which is often Google&apos;s. So that you don&apos;t wait for a slow one, TAIZU may ask two or three of them at the same time and show you one answer. We currently use free services for some of them. On Google&apos;s free service, Google may use what is sent to improve its products, and people may review it. Some model hosts behind OpenRouter may also train on it. For GLM-5.3 we only allow hosts that OpenRouter lists as keeping nothing and not training on it. <b>Please don&apos;t send secrets or sensitive personal information in normal mode.</b></p>
       <h3>Safe mode</h3>
-      <p>Only Cloudflare Workers AI and Groq are used. Their terms say they don&apos;t train AI models on what is sent. Cloudflare says it keeps content only as long as needed to answer. Groq says it doesn&apos;t keep it by default, but may log some of it for up to 30 days to fix errors or investigate abuse, unless that is switched off for our account. Web search and voice typing are off in Safe mode.</p>
+      <p>Only Cloudflare Workers AI and Groq are used. Their terms say they don&apos;t train AI models on what is sent. Cloudflare says it keeps content only as long as needed to answer. Groq says it doesn&apos;t keep it by default, but may log some of it for up to 30 days to fix errors or investigate abuse, unless that is switched off for our account. Voice notes also go only to these two. Web search is off in Safe mode.</p>
       <h3>Other services</h3>
       <ul>
         <li><b>Pictures</b> are made by Cloudflare Workers AI from your description. When you ask TAIZU to change a picture, an AI provider first looks at a small copy of it to understand your request, and Cloudflare Workers AI makes the new one. In Safe mode only Cloudflare Workers AI sees it.</li>
         <li><b>Web search:</b> some questions, such as prices, weather, news or facts about people and places, start a search by themselves unless Safe mode is on. To decide this, a small AI model at Groq or Cloudflare first reads what you typed and the last few messages, but not attached files, and writes a few search words. Only those words go to Tavily, which searches the web. They can include your country, so that prices or weather fit where you are. To avoid repeating a search, our server keeps the results in memory for up to 30 minutes, without your name.</li>
-        <li><b>Voice typing</b> uses your browser&apos;s own feature. Some browsers send the sound to their maker. To draw the moving wave, TAIZU also reads how loud the microphone is, only inside your browser. It never records or sends that sound.</li>
+        <li><b>Voice notes:</b> TAIZU records only while the voice card is open. When you press the tick or the arrow, the recording goes through our server to a speech model, which recognises the language and writes down your words: Google (Gemini API), or Cloudflare or Groq when Google is slow or isn&apos;t offered where you are. It is told your country and whether you write your language in Latin letters, but it doesn&apos;t get your chat. We don&apos;t keep the recording. On Google&apos;s free service the same applies as for messages: Google may use it to improve its products, and people may hear it. In Safe mode, only Cloudflare or Groq gets it.</li>
         <li><b>Hosting:</b> Supabase holds the database and sign-in, Render runs our server, and Vercel serves the website. They process technical data such as your IP address. We use your country, taken from your IP address by Vercel, to skip models that aren&apos;t offered there and to fit web searches to where you are.</li>
       </ul>
       <p>These companies may process data outside your country.</p>
+      <p>So that an answer isn&apos;t lost when your connection drops, our server holds it in its memory until two minutes after it is finished. It isn&apos;t written down there.</p>
 
       <h2>Who at TAIZU can see your chats</h2>
       <p>Other users can&apos;t. The database only gives each person their own chats.</p>

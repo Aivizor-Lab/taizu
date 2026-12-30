@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { runLine, type LineMood, type LineTone, type Sound } from "@/lib/line";
+import { runLine, type LineMood, type LineOptions, type LineTone, type Sound } from "@/lib/line";
 import { still } from "@/lib/lens";
 import { Logo } from "./Logo";
 
@@ -22,14 +22,18 @@ type Props = {
 export default function LivingLine({ mood, tone, mark, weight = 7, sound, className = "" }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const hear = useRef(sound);
-  useEffect(() => { hear.current = sound; }, [sound]);
+  const now = useRef({ sound, mood }), line = useRef<LineOptions | null>(null);
+  useEffect(() => {
+    now.current = { sound, mood };
+    if (line.current) line.current.mood = mood;
+  }, [sound, mood]);
 
   useEffect(() => {
     if (!canvas.current || !box.current || still()) return;
     box.current.dataset.live = "1";
-    return runLine(canvas.current, { mark, weight, mood, tone, sound: () => hear.current?.() ?? SILENCE });
-  }, [mark, weight, mood, tone]);
+    line.current = { mark, weight, mood: now.current.mood, tone, sound: () => now.current.sound?.() ?? SILENCE };
+    return runLine(canvas.current, line.current);
+  }, [mark, weight, tone]);
 
   return (
     <div ref={box} className={`line ${className}`} aria-hidden="true">

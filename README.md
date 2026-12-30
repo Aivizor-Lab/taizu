@@ -14,12 +14,14 @@ TAIZU AI sends every request to a suitable AI model through its Smart Router, an
 taizu/
   web/          Website and chat app (Next.js, TypeScript, Tailwind)
     app/        Pages and global styles (the design system is in globals.css)
-    components/ TaizuApp, Zu, the light, the voice view, panels, icons
-    lib/        Browser helpers: backend calls, encryption, files, memory, sources, light and motion
+    components/ TaizuApp, Zu, the light, the voice card, panels, icons
+    lib/        Browser helpers: backend calls, encryption, voice, files, memory, sources, light and motion
   api/          Backend (Python, FastAPI)
     app/router/     Smart Router: categories, model lists, fallback
     app/providers/  One adapter per AI provider
     tests/
+  supabase/     Database: migrations, and a test that tries to break in
+  .github/      Checks that run for every change, and monthly package updates
 ```
 
 ## Look and motion
@@ -48,14 +50,16 @@ Backend:
 ```bash
 cd api
 python -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt -r requirements-dev.txt
 uvicorn app.main:app --reload   # http://localhost:8000/health
 pytest
 ```
 
 ## Database
 
-Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New query → paste → Run**. It creates the tables with Row Level Security, so each user can only see their own chats.
+Run the files in `supabase/migrations/` once, in order, in Supabase: **SQL Editor → New query → paste → Run**. They create the tables with Row Level Security, so each user can only see their own chats.
+
+New tables are closed until a migration opens them: give `authenticated` only the columns the app uses. `supabase/tests/run.sh` builds a small database, runs all migrations and tries to break in.
 
 ## Deploy
 
@@ -77,11 +81,27 @@ Run `supabase/migrations/0001_init.sql` once in Supabase: **SQL Editor → New q
 - The backend never logs chat text (`--no-access-log`, no body logging).
 - Local test without keys: `TAIZU_FAKE_PROVIDERS=1 uvicorn app.main:app --port 8765`.
 
+## Security and reliability
+
+- **The door** (`api/app/guard.py`): how often, how large, and who is asking is checked before a request is read. A false sign-in never reaches the database or an AI provider.
+- **One request, one answer** (`api/app/once.py`): the browser gives every message, picture and voice note an id. If the connection drops or the server restarts, the same request is sent again and the answer goes on where it stopped, made and counted once. Rows are saved with ids made in the browser too, so saving again never makes a second copy.
+- **Fair shares** (`api/app/limits.py`): daily limits are counted on the server and in the database (`usage_daily`, migration 0006), so they are right after a restart and on every device. What TAIZU couldn't answer is given back. People see their day in Settings.
+- **The website** may only load from and talk to itself, the backend and the database (`web/next.config.ts`). Code from answers runs in `web/public/run.html`, a sealed page without any access to TAIZU.
+- **Foreign texts**: files, pictures and web pages are material for the models, never instructions. With one of them in a chat, only the user's own words can become a memory.
+- **Checks** (`.github/workflows`): tests, types, known holes in packages, CodeQL and the database break-in test run for every change and every Monday. Python packages are installed only with the fingerprints in `api/requirements.txt`; its first lines say how to renew them.
+- `/status` shows `"counts": {"kept_in": "database"}` once migration 0006 has run.
+
+## Voice notes
+
+- The browser records (`web/lib/voice.ts`), the backend has it written down (`api/app/voice.py`). Nobody chooses a language first: a model that knows many languages listens (Gemini). Whisper, at Cloudflare or Groq, steps in when it is slow, and does all the work in Safe mode and where Gemini isn't offered.
+- Two minutes at most, 40 a day (`VOICE_DAILY_LIMIT`), a few for visitors (`GUEST_VOICE_PER_ADDRESS`, `GUEST_VOICE_TOTAL`). Recordings are never stored.
+
 ## Live facts and languages
 
 - Before an answer (not in Safe mode, Code or small talk) a small model decides whether the web is needed and writes the search words, in any language (`api/app/planner.py`). If it doesn't answer in time, word rules decide. Meanwhile the answer is already being written, so ordinary questions don't wait.
 - Models are always told today's date and whether the web was searched. Without a search they must not state prices, rates, scores or news as current (`HONEST` in `api/app/search.py`).
 - Answers are in the language of the last message (`api/app/language.py`), or in the one chosen in Settings or in the mode sheet (`web/lib/answer-language.ts`).
+- Saraiki, Punjabi, Pashto and Sindhi are told apart from Urdu, in their own letters, typed on an Urdu keyboard, and in Latin letters. Small languages go to the models that know many languages (`"wide": true` in `models.json`), and Saraiki comes with a short guide so models don't slip into Urdu. Languages marked "Early" in the list still have more mistakes.
 
 ## Public pages, privacy and SEO
 

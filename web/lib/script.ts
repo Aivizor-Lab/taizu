@@ -6,13 +6,18 @@ const SCRIPTS: [RegExp, string][] = [
 ];
 const ARABIC = /[\u0600-\u06ff\u0750-\u077f\u08a0-\u08ff\ufb50-\ufdff\ufe70-\ufeff]/g;
 
+const OWN: [RegExp, string][] = [
+  [/[۽۾ڀٺٿڦڃڇڌڊڏڙڪ]/, "sd"], [/[ٲۄؠ]/, "ks"], [/[ۈۋڭ]/, "ug"], [/[ێڵڕڤ]/, "ckb"], [/[ځڅډړږښټڼۍ]/, "ps"], [/[ٻڄڳڱݙڋ]|(?:^|\s)(?:میکوں|تیکوں|ساکوں|تہاکوں|کوں)(?=\s)/, "skr"],
+  [/(?:^|\s)(?:نوں|مینوں|تینوں|سانوں|تہانوں)(?=\s)/, "pnb"], [/[ٹڈڑںےھہ]/, "ur"], [/[پچژگ]/, "fa"],
+];
+
 /** lang is missing when the letters are Latin or unknown. */
 export function scriptOf(text: string): { lang?: string; rtl: boolean } {
   const start = text.slice(0, 700), letters = start.match(/\p{L}/gu)?.length ?? 0;
   const most = (r: RegExp) => (start.match(r)?.length ?? 0) > letters * 0.3;
   if (!letters) return { rtl: false };
   // Languages that share the Arabic letters differ in a few of their own.
-  if (most(ARABIC)) return { rtl: true, lang: /[ٻڀٺٿڦڃڄڇڌڊڏڙڪڳڱڻ]/.test(start) ? "sd" : /[ځڅډړږښګڼېۍ]/.test(start) ? "ps" : /[ٹڈڑںےھہ]/.test(start) ? "ur" : /[پچژگ]/.test(start) ? "fa" : "ar" };
+  if (most(ARABIC)) return { rtl: true, lang: OWN.find(([r]) => r.test(start))?.[1] ?? "ar" };
   const found = SCRIPTS.find(([r, lang]) => (lang === "ja" ? r.test(start) : most(r)));
   if (found) found[0].lastIndex = 0;
   return { lang: found?.[1], rtl: found?.[1] === "he" };
